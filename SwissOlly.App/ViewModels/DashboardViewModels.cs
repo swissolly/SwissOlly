@@ -29,7 +29,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _launchOnStartup;
     private bool _minimizeToTray = true;
     private bool _isSettingsOpen;
-    private string _statusText = "Arming telemetry deck";
+    private string _statusText = "Starting";
     private MetricPanelViewModel? _expandedPanel;
     private TimeSpan _retentionWindow = TimeSpan.FromHours(SwissOllyConfig.DefaultMaxRetentionHours);
 
@@ -764,7 +764,7 @@ public sealed class MainViewModel : ObservableObject
             unit = MetricUnit.Percent;
         }
 
-        var panel = new MetricPanelViewModel(panelKey, title, category, unit)
+        var panel = new MetricPanelViewModel(panelKey, PanelTitleText.ForDisplay(panelKey, title), category, unit)
         {
             SelectedRange = MapToRangePreset(SelectedWindowMinutes),
             SizePreset = _panelSizePresets.GetValueOrDefault(panelKey, PanelSizePreset.Standard),
@@ -954,8 +954,8 @@ public sealed class MainViewModel : ObservableObject
             $"{cpuUsage:0.#}%",
             BuildSummaryCaption(
                 detailContext.CpuFrequencyMhz > 0 ? $"{detailContext.CpuFrequencyMhz / 1000d:0.00} GHz" : "Processor load",
-                detailContext.ProcessCount > 0 ? $"{FormatCompactCount(detailContext.ProcessCount)} proc" : null,
-                detailContext.ThreadCount > 0 ? $"{FormatCompactCount(detailContext.ThreadCount)} thr" : null),
+                // Words, not "proc"/"thr"; threads live on the CPU and Host Activity panels.
+                detailContext.ProcessCount > 0 ? $"{FormatCompactCount(detailContext.ProcessCount)} processes" : null),
             cpuUsage);
 
         SummaryCards[1].Update(
@@ -978,7 +978,7 @@ public sealed class MainViewModel : ObservableObject
             var highestPct = driveUsages[0].UsedPct;
             var caption = driveUsages.Count == 1
                 ? $"{driveUsages[0].Label} drive"
-                : string.Join(" · ", driveUsages.ConvertAll(d => $"{d.Label} {d.UsedPct:0.#}%"));
+                : string.Join(" · ", driveUsages.ConvertAll(d => $"{d.Label} {d.UsedPct:0}%"));
             SummaryCards[3].Update($"{highestPct:0.#}%", caption, highestPct);
         }
         else
@@ -2107,8 +2107,9 @@ public sealed class MetricPanelViewModel : ObservableObject
                     _detailContext.CpuFrequencyMhz > 0 ? $"{_detailContext.CpuFrequencyMhz / 1000d:0.00} GHz" : "Total processor load",
                     _detailContext.ProcessCount > 0 ? $"{FormatCompactCount(_detailContext.ProcessCount)} processes" : null,
                     _detailContext.ThreadCount > 0 ? $"{FormatCompactCount(_detailContext.ThreadCount)} threads" : null);
-                // The caption describes this chart's scale. Handle counts belong to Host Activity.
-                ScaleLabel = "100% ceiling";
+                // The caption describes this chart's scale; a fixed 0-100% axis needs none.
+                // Handle counts belong to Host Activity.
+                ScaleLabel = string.Empty;
                 ChartCeilingValue = 100d;
                 break;
             case MetricCategory.Cpu:
@@ -2135,7 +2136,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                     CurrentValue = $"{cpuTemp:0.#} °C";
                     SecondaryValue = "Processor temperature";
                     ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 100d);
-                    ScaleLabel = $"Max {FormatValue(ChartCeilingValue, Unit)}";
+                    ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
                     break;
                 }
 
@@ -2143,7 +2144,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                 SecondaryValue = BuildJoinedText(
                     coreCount == 1 ? "1 logical core" : $"{coreCount} logical cores",
                     _detailContext.CpuFrequencyMhz > 0 ? $"{_detailContext.CpuFrequencyMhz / 1000d:0.00} GHz" : null);
-                ScaleLabel = $"100% per core / {coreCount} cores";
+                ScaleLabel = string.Empty; // the caption already counts the cores; the axis is 0-100%
                 ChartCeilingValue = 100d;
                 break;
             case MetricCategory.Memory:
@@ -2164,9 +2165,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                 UtilizationPercent = percent;
                 CurrentValue = $"{FormatCapacity(used)} used";
                 SecondaryValue = BuildJoinedText(
-                    $"{percent:0.#}% of {FormatCapacity(total)}",
-                    _detailContext.ProcessCount > 0 ? $"{FormatCompactCount(_detailContext.ProcessCount)} proc" : null,
-                    _detailContext.ThreadCount > 0 ? $"{FormatCompactCount(_detailContext.ThreadCount)} thr" : null);
+                    $"{percent:0.#}% of {FormatCapacity(total)}");
                 ScaleLabel = $"{FormatCapacity(total)} total";
                 ChartCeilingValue = Math.Max(total, 1d);
                 break;
@@ -2176,21 +2175,21 @@ public sealed class MetricPanelViewModel : ObservableObject
                 CurrentValue = $"{FormatCapacity(dedicated)}";
                 SecondaryValue = $"Dedicated VRAM · peak {FormatCapacity(peakVram)}";
                 ChartCeilingValue = peakVram;
-                ScaleLabel = $"{FormatCapacity(peakVram)} peak";
+                ScaleLabel = $"Peak {FormatCapacity(peakVram)}";
                 break;
             case MetricCategory.Gpu when string.Equals(PanelKey, "gpu-temperature", StringComparison.OrdinalIgnoreCase):
                 var gpuTemp = LatestSeriesValue("Temperature");
                 CurrentValue = $"{gpuTemp:0.#} °C";
                 SecondaryValue = "Graphics temperature";
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 100d);
-                ScaleLabel = $"Max {FormatValue(ChartCeilingValue, Unit)}";
+                ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
                 break;
             case MetricCategory.Gpu:
                 UtilizationPercent = LatestSeriesValue("Usage");
                 CurrentValue = $"{LatestSeriesValue("Usage"):0.#}%";
-                SecondaryValue = "GPU usage";
+                SecondaryValue = "Graphics load";
                 ChartCeilingValue = 100d;
-                ScaleLabel = "100% ceiling";
+                ScaleLabel = string.Empty;
                 break;
             case MetricCategory.Disk when PrefersGaugeVisual:
                 UtilizationPercent = LatestSeriesValue("Used");
@@ -2198,7 +2197,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                 var totalGb = LatestBufferValue("total-gb");
                 var usedGb = LatestBufferValue("used-gb");
                 SecondaryValue = totalGb > 0 ? $"{FormatCapacity(usedGb)} of {FormatCapacity(totalGb)}" : "Drive capacity";
-                ScaleLabel = totalGb > 0 ? $"{FormatCapacity(totalGb)} total" : "100% ceiling";
+                ScaleLabel = totalGb > 0 ? $"{FormatCapacity(totalGb)} total" : string.Empty;
                 ChartCeilingValue = 100d;
                 break;
             case MetricCategory.Disk:
@@ -2219,9 +2218,9 @@ public sealed class MetricPanelViewModel : ObservableObject
                 ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
                 break;
             case MetricCategory.System:
-                CurrentValue = $"{FormatCompactCount(LatestSeriesValue("Processes"))} proc";
+                CurrentValue = $"{FormatCompactCount(LatestSeriesValue("Processes"))} processes";
                 SecondaryValue = BuildJoinedText(
-                    $"{FormatCompactCount(LatestSeriesValue("Threads"))} thr",
+                    $"{FormatCompactCount(LatestSeriesValue("Threads"))} threads",
                     $"{FormatCompactCount(LatestSeriesValue("Handles"))} handles");
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 100d);
                 ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
@@ -2364,15 +2363,6 @@ public sealed class MetricPanelViewModel : ObservableObject
             return;
         }
 
-        // Use total system memory for meter scaling (not peak process)
-        // so bars represent proportion of total RAM, not relative to each other
-        var totalMemory = LatestBufferValue("total-gb");
-        if (totalMemory <= 0)
-        {
-            totalMemory = LatestBufferValue("used-gb") + LatestBufferValue("available-gb");
-        }
-        totalMemory = Math.Max(1d, totalMemory);
-
         // Copy to array for in-place sort (avoids LINQ OrderBy allocations)
         var sorted = new ProcessActivitySample[sourceProcesses.Count];
         for (var i = 0; i < sourceProcesses.Count; i++)
@@ -2415,40 +2405,39 @@ public sealed class MetricPanelViewModel : ObservableObject
         var visibleCount = _processListExpanded
             ? Math.Min(sorted.Length, expandedVisibleRows)
             : Math.Min(sorted.Length, defaultVisibleRows);
+        // Bars are relative to the busiest row shown: against the whole PC, 0.1-0.6% rows drew
+        // bars too short to see, so the column carried no information.
+        var largest = 0d;
+        for (var i = 0; i < visibleCount; i++)
+        {
+            largest = Math.Max(largest, isMemoryPanel ? sorted[i].MemoryGigabytes : sorted[i].CpuPercent);
+        }
+
         var rows = new ProcessListItemViewModel[visibleCount];
         for (var i = 0; i < visibleCount; i++)
         {
-            rows[i] = CreateProcessRow(sorted[i], totalMemory);
+            rows[i] = CreateProcessRow(sorted[i], isMemoryPanel, largest);
         }
 
         ProcessRows = rows;
     }
 
-    private ProcessListItemViewModel CreateProcessRow(ProcessActivitySample process, double totalMemory)
+    private ProcessListItemViewModel CreateProcessRow(ProcessActivitySample process, bool isMemoryPanel, double largest)
     {
         var isPinned = _pinnedProcesses.Contains(process.Name);
         var seriesKey = $"{ProcessSeriesPrefix}{process.Name}";
         Brush? chartColor = _perProcessChartsEnabled && _buffers.TryGetValue(seriesKey, out var buf) ? buf.StrokeBrush : null;
-
-        if (string.Equals(PanelKey, "memory", StringComparison.OrdinalIgnoreCase))
-        {
-            // Meter bar shows proportion of TOTAL system RAM, not relative to peak process
-            return new ProcessListItemViewModel(
-                $"{process.ProcessId}",
-                process.Name,
-                FormatCapacity(process.MemoryGigabytes),
-                $"{process.CpuPercent:0.#}% cpu · {FormatCompactCount(process.ThreadCount)} threads",
-                Math.Clamp(process.MemoryGigabytes / totalMemory, 0d, 1d),
-                isPinned,
-                chartColor);
-        }
+        // One caption format for both lists (memory used to say "0.7% cpu · 25 threads", no PID).
+        var caption = $"{FormatCompactCount(process.ThreadCount)} threads · PID {process.ProcessId}";
+        var value = isMemoryPanel ? process.MemoryGigabytes : process.CpuPercent;
+        var intensity = largest > 0 ? Math.Clamp(value / largest, 0d, 1d) : 0d;
 
         return new ProcessListItemViewModel(
             $"{process.ProcessId}",
             process.Name,
-            $"{process.CpuPercent:0.#}%",
-            $"{FormatCompactCount(process.ThreadCount)} threads · PID {process.ProcessId}",
-            Math.Clamp(process.CpuPercent / 100d, 0d, 1d),
+            isMemoryPanel ? FormatCapacity(process.MemoryGigabytes) : $"{process.CpuPercent:0.#}%",
+            caption,
+            intensity,
             isPinned,
             chartColor);
     }
@@ -2540,8 +2529,9 @@ public sealed class MetricPanelViewModel : ObservableObject
                 // Richer at the crest and falling away faster. The previous 64 top alpha was
                 // further multiplied by the chart's 0.7 layer opacity, landing near 18% — enough
                 // to tint the plot bed but too weak to give the trace any body.
-                new GradientStop { Color = ColorHelper.FromArgb(120, color.R, color.G, color.B), Offset = 0 },
-                new GradientStop { Color = ColorHelper.FromArgb(38, color.R, color.G, color.B), Offset = 0.45 },
+                // 1.2.1: softer again (was 120/38) once the plot sat flat on the card.
+                new GradientStop { Color = ColorHelper.FromArgb(92, color.R, color.G, color.B), Offset = 0 },
+                new GradientStop { Color = ColorHelper.FromArgb(24, color.R, color.G, color.B), Offset = 0.45 },
                 new GradientStop { Color = ColorHelper.FromArgb(0, color.R, color.G, color.B), Offset = 1.0 },
             },
         };

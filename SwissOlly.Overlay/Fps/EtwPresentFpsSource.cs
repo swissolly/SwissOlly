@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using SwissOlly.Core.Models;
-using SwissOlly.Overlay.Rendering;
 using static SwissOlly.Overlay.Fps.EtwInterop;
 
 namespace SwissOlly.Overlay.Fps;
@@ -27,7 +26,10 @@ namespace SwissOlly.Overlay.Fps;
 /// </summary>
 internal sealed class EtwPresentFpsSource : IFpsSource
 {
-    private const string SessionName = "SwissOllyFpsSession";
+    // Each process gets "SwissOllyFpsSession-<pid>". 1.2.0 used the bare prefix for every copy,
+    // so a second copy (a Debug build started at sign-in, say) stopped the first one's session
+    // when it cleaned up what it took for a stale one.
+    private const string SessionPrefix = FpsSessionCleanup.SessionPrefix;
     private const int EmitIntervalMs = 500;
 
     private readonly object _gate = new();
@@ -44,6 +46,16 @@ internal sealed class EtwPresentFpsSource : IFpsSource
     private volatile uint _trackedPid;
     private volatile bool _running;
 
+    // For the one "no presents" log line: what arrived for the tracked process and for others.
+    // If others' presents arrive and the game's never do, ETW works and the game's are hidden
+    // (anti-cheat) or come from another process; if nothing arrives at all, the session is
+    // empty. Battlefield 6 reads "--" for AMD's and NVIDIA's overlays too (forum reports, 2026).
+    private const long NoPresentsReportAfterMs = 10_000;
+    private long _ownPresents;
+    private long _otherPresents;
+    private long _trackingStartedTick;
+    private bool _noPresentsReported;
+
     // Held in a field so the GC cannot collect the thunk while ETW holds the pointer.
     private EventRecordCallback? _callback;
 
@@ -53,7 +65,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
     public FpsAccuracy Accuracy => FpsAccuracy.Exact;
 
     internal EtwPresentFpsSource()
-        : this(SessionName, runtimeEvents: true)
+        : this($"{SessionPrefix}-{Environment.ProcessId}", runtimeEvents: true)
     {
     }
 
@@ -71,46 +83,84 @@ internal sealed class EtwPresentFpsSource : IFpsSource
     /// <summary>True once a session is up and the consumer thread is running.</summary>
     internal bool IsRunning => _running;
 
-    /// <summary>Cheap permission probe: start and immediately tear down a session.</summary>
-    internal static bool IsAvailable(out string failureReason)
+    /// <summary>
+    /// Stops sessions left by SwissOlly processes that have gone (a crash leaves its session
+    /// running until reboot, and Windows allows 64 in all): "SwissOllyFpsSession-&lt;pid&gt;" names
+    /// whose process isn't a running SwissOlly, and 1.2.0's unnumbered name when no other
+    /// SwissOlly is running (<see cref="FpsSessionCleanup.ShouldStop"/>). Best effort: listing
+    /// sessions needs the same right as starting one.
+    /// </summary>
+    internal static void StopOrphanedSessions()
     {
-        failureReason = string.Empty;
-        IntPtr props = AllocProperties();
+        var buffers = new IntPtr[MaxTraceSessions];
         try
         {
-            uint rc = StartTrace(out ulong handle, SessionName, props);
-            if (rc == ErrorAlreadyExists)
+            for (int i = 0; i < buffers.Length; i++)
+                buffers[i] = AllocProperties();
+
+            uint rc = QueryAllTraces(buffers, (uint)buffers.Length, out uint count);
+            if (rc != ErrorSuccess && rc != ErrorMoreData)
             {
-                StopStaleSession();
-                rc = StartTrace(out handle, SessionName, props);
+                FpsLog.Write($"ETW: QueryAllTraces rc={rc}; orphaned sessions not checked");
+                return;
             }
 
-            if (rc != ErrorSuccess)
+            for (int i = 0; i < Math.Min(count, (uint)buffers.Length); i++)
             {
-                OverlayLog.Write($"ETW probe: StartTrace rc={rc}"
-                    + (rc == ErrorAccessDenied ? " (access denied — not in Performance Log Users)" : ""));
-                failureReason = rc == ErrorAccessDenied
-                    ? "etw-access-denied"
-                    : $"etw-probe-failed-{rc}";
-                return false;
-            }
+                var props = Marshal.PtrToStructure<EVENT_TRACE_PROPERTIES>(buffers[i]);
+                string? name = Marshal.PtrToStringUni(buffers[i] + (int)props.LoggerNameOffset);
+                if (!FpsSessionCleanup.ShouldStop(name, Environment.ProcessId, IsRunningSwissOlly, AnotherSwissOllyRunning))
+                {
+                    continue;
+                }
 
-            ControlTrace(handle, SessionName, props, EventTraceControlStop);
-            return true;
+                StopStaleSession(name!);
+                FpsLog.Write($"ETW: stopped orphaned session {name}");
+            }
         }
-        catch (DllNotFoundException)
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            failureReason = "etw-unavailable";
-            return false;
-        }
-        catch (EntryPointNotFoundException)
-        {
-            failureReason = "etw-unavailable";
-            return false;
+            FpsLog.Write($"ETW: can't list sessions ({ex.GetType().Name})");
         }
         finally
         {
-            Marshal.FreeHGlobal(props);
+            foreach (var buffer in buffers)
+            {
+                if (buffer != IntPtr.Zero)
+                    Marshal.FreeHGlobal(buffer);
+            }
+        }
+    }
+
+    /// <summary>Another SwissOlly process besides this one (an older copy may still own 1.2.0's session).</summary>
+    private static bool AnotherSwissOllyRunning()
+    {
+        var processes = System.Diagnostics.Process.GetProcessesByName("SwissOlly");
+        try
+        {
+            return processes.Any(p => p.Id != Environment.ProcessId);
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
+    }
+
+    private static bool IsRunningSwissOlly(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.ProcessName.StartsWith("SwissOlly", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException)
+        {
+            return false; // no such process
+        }
+        catch
+        {
+            return true; // can't tell: leave its session alone
         }
     }
 
@@ -121,14 +171,25 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         _trackedPid = pid;
         _properties = AllocProperties();
 
-        uint rc = StartTrace(out _sessionHandle, _sessionName, _properties);
-        if (rc == ErrorAlreadyExists)
+        uint rc;
+        try
         {
-            // A previous SwissOlly process crashed without stopping its session. ETW sessions
-            // outlive the process that created them, so clean up and retry once.
-            OverlayLog.Write("ETW: stale session found — stopping and retrying");
-            StopStaleSession(_sessionName);
             rc = StartTrace(out _sessionHandle, _sessionName, _properties);
+            if (rc == ErrorAlreadyExists)
+            {
+                // Ours from an earlier start that didn't stop (or a crashed process with the
+                // same ID). ETW sessions outlive their process, so stop it and retry once.
+                FpsLog.Write($"ETW: session {_sessionName} already exists; stopping it and retrying");
+                StopStaleSession(_sessionName);
+                rc = StartTrace(out _sessionHandle, _sessionName, _properties);
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            FpsLog.Write($"ETW: StartTrace unavailable ({ex.GetType().Name})");
+            Cleanup();
+            ErrorOccurred?.Invoke("etw-unavailable");
+            return;
         }
 
         if (rc != ErrorSuccess)
@@ -137,7 +198,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
             string why = rc == ErrorAccessDenied
                 ? "etw-access-denied"
                 : $"etw-start-failed-{rc}";
-            OverlayLog.Write($"ETW: StartTrace failed rc={rc}");
+            FpsLog.Write($"ETW: StartTrace {_sessionName} failed rc={rc}");
             ErrorOccurred?.Invoke(why);
             return;
         }
@@ -159,7 +220,8 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         // The kernel logs far more than presents, so it is enabled for that one event ID only.
         uint e3 = EnableTraceForEventIds(_sessionHandle, ref DxgKernelProviderGuid, DxgKernelBaseKeyword,
             [(ushort)EventIdDxgKernelPresentInfo]);
-        OverlayLog.Write($"ETW: EnableTraceEx2 dxgi={e1} d3d9={e2} kernel={e3}");
+        FpsLog.Write($"ETW: EnableTraceEx2 dxgi={e1} d3d9={e2} kernel={e3}"
+            + (_runtimeEvents ? string.Empty : " (dxgi and d3d9 not asked for)"));
 
         if (e1 != ErrorSuccess && e2 != ErrorSuccess && e3 != ErrorSuccess)
         {
@@ -182,7 +244,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         if (_traceHandle == InvalidProcessTraceHandle)
         {
             int err = Marshal.GetLastWin32Error();
-            OverlayLog.Write($"ETW: OpenTrace failed err={err}");
+            FpsLog.Write($"ETW: OpenTrace failed err={err}");
             Cleanup();
             ErrorOccurred?.Invoke($"etw-open-failed-{err}");
             return;
@@ -195,12 +257,16 @@ internal sealed class EtwPresentFpsSource : IFpsSource
             _reportedSource = null;
         }
 
+        Interlocked.Exchange(ref _ownPresents, 0);
+        Interlocked.Exchange(ref _otherPresents, 0);
+        _trackingStartedTick = Environment.TickCount64;
+        _noPresentsReported = false;
         _running = true;
         _consumer = new Thread(ConsumeLoop) { IsBackground = true, Name = "SwissOllyEtwFps" };
         _consumer.Start();
         _emitTimer = new System.Threading.Timer(Emit, null, EmitIntervalMs, EmitIntervalMs);
 
-        OverlayLog.Write($"ETW: tracking pid={pid} — exact present-based FPS active");
+        FpsLog.Write($"ETW: tracking pid={pid} in {_sessionName}");
     }
 
     public void StopTracking()
@@ -222,7 +288,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         {
             uint rc = CloseTrace(_traceHandle);
             if (rc != ErrorSuccess && rc != ErrorCtxClosePending)
-                OverlayLog.Write($"ETW: CloseTrace rc={rc}");
+                FpsLog.Write($"ETW: CloseTrace rc={rc}");
         }
 
         // If ProcessTrace has not returned, ETW may still invoke the callback. Dropping the
@@ -231,7 +297,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         var consumerExited = _consumer?.Join(5000) ?? true;
         if (!consumerExited)
         {
-            OverlayLog.Write("ETW: consumer thread did not exit; keeping callback rooted");
+            FpsLog.Write("ETW: consumer thread did not exit; keeping callback rooted");
         }
 
         _consumer = null;
@@ -254,18 +320,18 @@ internal sealed class EtwPresentFpsSource : IFpsSource
             var handles = new[] { _traceHandle };
             uint rc = ProcessTrace(handles, 1, IntPtr.Zero, IntPtr.Zero);
             if (rc != ErrorSuccess && _running)
-                OverlayLog.Write($"ETW: ProcessTrace returned rc={rc}");
+                FpsLog.Write($"ETW: ProcessTrace returned rc={rc}");
         }
         catch (Exception ex)
         {
-            OverlayLog.Write($"ETW: ProcessTrace threw {ex.GetType().Name}: {ex.Message}");
+            FpsLog.Write($"ETW: ProcessTrace threw {ex.GetType().Name}: {ex.Message}");
         }
     }
 
     private void OnEvent(ref EVENT_RECORD record)
     {
         uint tracked = _trackedPid;
-        if (tracked == 0 || record.EventHeader.ProcessId != tracked) return;
+        if (tracked == 0) return;
 
         int id = record.EventHeader.EventDescriptor.Id;
         Guid provider = record.EventHeader.ProviderId;
@@ -284,6 +350,14 @@ internal sealed class EtwPresentFpsSource : IFpsSource
             return;
         }
 
+        if (record.EventHeader.ProcessId != tracked)
+        {
+            Interlocked.Increment(ref _otherPresents);
+            return;
+        }
+
+        Interlocked.Increment(ref _ownPresents);
+
         // ClientContext = 1 on the session, so TimeStamp is a raw QPC value on the same
         // timebase as Stopwatch.GetTimestamp().
         long ts = record.EventHeader.TimeStamp;
@@ -294,6 +368,21 @@ internal sealed class EtwPresentFpsSource : IFpsSource
     private void Emit(object? state)
     {
         if (!_running) return;
+
+        // Emit is the only writer of _noPresentsReported, and timer callbacks for one source
+        // don't overlap at a 500 ms period, so no lock is needed for it.
+        if (!_noPresentsReported
+            && Environment.TickCount64 - _trackingStartedTick >= NoPresentsReportAfterMs
+            && Interlocked.Read(ref _ownPresents) == 0)
+        {
+            _noPresentsReported = true;
+            long others = Interlocked.Read(ref _otherPresents);
+            FpsLog.Write($"ETW: no presents from pid={_trackedPid} in {NoPresentsReportAfterMs / 1000} s; "
+                + (others > 0
+                    ? $"{others} from other processes, so tracing works and this game's presents are missing (another process presents for it, or they're hidden)"
+                    : "none from any process either, so the session receives nothing"));
+            FpsLog.Flush();
+        }
 
         PresentReading reading;
         var sourceChanged = false;
@@ -315,13 +404,19 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         switch (reading.Kind)
         {
             case PresentReadingKind.Stalled:
-                // Game is alive but not presenting - minimised, loading, or fully occluded.
+                // Game is alive but not presenting - minimised, loading, or fully occluded. A
+                // process that never presented gets the 10-second line above instead.
+                if (Interlocked.Read(ref _ownPresents) > 0)
+                {
+                    FpsLog.Write($"ETW: pid={_trackedPid} stopped presenting");
+                }
+
                 ErrorOccurred?.Invoke("no-presents");
                 break;
             case PresentReadingKind.Rate:
                 if (sourceChanged)
                 {
-                    OverlayLog.Write(reading.Source == PresentSource.Kernel
+                    FpsLog.Write(reading.Source == PresentSource.Kernel
                         ? "ETW: no DXGI or D3D9 presents from this process; counting kernel presents"
                         : "ETW: counting DXGI/D3D9 presents");
                 }
@@ -357,7 +452,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
         // thunk ETW still holds; see StopTracking.
     }
 
-    private static void StopStaleSession(string sessionName = SessionName)
+    private static void StopStaleSession(string sessionName)
     {
         IntPtr props = AllocProperties();
         try { ControlTrace(0, sessionName, props, EventTraceControlStop); }
