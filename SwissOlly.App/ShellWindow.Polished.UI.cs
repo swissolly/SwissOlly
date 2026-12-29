@@ -424,7 +424,7 @@ public sealed partial class ShellWindow
                 {
                     storageField,
                     CreateChipWrapRow(
-                        CreateActionChip("Browse folder", OnBrowseStorageClick, filled: true),
+                        CreateActionChip("Browse folder", OnBrowseStorageClick),
                         CreateActionChip("Use default", (_, _) => ResetStorageDirectory())),
                 },
             });
@@ -450,6 +450,10 @@ public sealed partial class ShellWindow
         _controlsBodyHost.Child = new StackPanel
         {
             Spacing = 12,
+            // Capped (1.2.1): on a wide window cards stretched to 600px around 250px of content,
+            // and the overlay preview sat half a screen away from its controls.
+            MaxWidth = 1200,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Children =
             {
                 CreateSettingsSectionHeader("Appearance", "Applies as soon as you pick a theme"),

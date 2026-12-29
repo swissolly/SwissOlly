@@ -168,8 +168,8 @@ public sealed class TelemetryPanelCard : UserControl
 
         _badgeIconHost = new Grid
         {
-            Width = 16,
-            Height = 16,
+            Width = 14,
+            Height = 14,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -195,8 +195,9 @@ public sealed class TelemetryPanelCard : UserControl
 
         _badgeBorder = new Border
         {
-            Width = 36,
-            Height = 36,
+            // 30px (was 36): the icon labels the panel; it shouldn't outweigh the title.
+            Width = 30,
+            Height = 30,
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(UiMetrics.Hairline),
             Background = ResolveBrush("SurfaceInsetBrush", "#091321"),

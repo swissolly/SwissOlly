@@ -2777,7 +2777,8 @@ public sealed partial class ShellWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_globalRangeButton,
             $"Time range: {_globalRangeButton.Text.TrimEnd('▾', ' ')}");
         _globalRangeButton.IsActive = _globalRangeEditorVisible;
-        _globalRangeButton.IsFilled = true;
+        // A plain chip (1.2.1): filled, it was the loudest thing on the page. Filled is for Apply.
+        _globalRangeButton.IsFilled = false;
         var hasZoomedPanels = _viewModel.DashboardPanels.Any(panel => panel.IsZoomed);
         _globalResetZoomButton.Visibility = hasZoomedPanels && !_isLayoutEditMode ? Visibility.Visible : Visibility.Collapsed;
         _globalResetZoomButton.Opacity = 1d;

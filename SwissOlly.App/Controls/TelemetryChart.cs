@@ -650,7 +650,8 @@ public sealed class TelemetryChart : UserControl
         var pointBudget = ResolvePointBudget(width, seriesCount, end - start);
         // A touch heavier for sparse series — a confident trace over a soft fill is what makes a
         // chart read as designed rather than plotted.
-        var strokeThickness = seriesCount <= 2 ? 2.4d : seriesCount <= 6 ? 1.9d : 1.4d;
+        // 1.2.1: a little lighter (was 2.4/1.9/1.4) now the plot sits flat on the card.
+        var strokeThickness = seriesCount <= 2 ? 2.0d : seriesCount <= 6 ? 1.6d : 1.2d;
 
         UpdatePlotSurface(plotWidth, plotHeight);
         DrawGrid(width, height, start, end, maxValue);
@@ -868,7 +869,7 @@ public sealed class TelemetryChart : UserControl
                     IsHitTestVisible = false,
                 },
                 LineGeometry = lineGeometry,
-                Glow = new Ellipse { Width = 14, Height = 14, Opacity = 0.22, IsHitTestVisible = false },
+                Glow = new Ellipse { Width = 10, Height = 10, Opacity = 0.2, IsHitTestVisible = false },
                 Dot = new Ellipse { Width = 5.5, Height = 5.5, IsHitTestVisible = false },
             };
             _fillLayer.Children.Add(visual.Fill);
@@ -1032,11 +1033,18 @@ public sealed class TelemetryChart : UserControl
         // No outline. The inset fill already separates the plot from the card, and a hard
         // stroked rectangle around every chart — inside a bordered card, inside a bordered
         // panel — was the main source of the nested-boxes look.
+        // 1.2.1: the plot sits flat on the card. A plot bed darker than both the page and the
+        // card (Nord: #2B313C on #3B4252) read as a hole cut in every panel, so the bed, its
+        // accent tint and the edge fades into it are hidden; the gridlines carry the plot area.
         _plotFrame.Stroke = null;
         _plotFrame.Fill = ResolveBrush("SurfaceInsetBrush", "#091321");
+        _plotFrame.Visibility = Visibility.Collapsed;
         _plotTint.Fill = ResolveBrush("AccentSoftBrush", "#10394D");
+        _plotTint.Visibility = Visibility.Collapsed;
         _leftEdgeFade.Fill = ThemeVisuals.PlotEdgeFadeBrush(isLeadingEdge: true);
+        _leftEdgeFade.Visibility = Visibility.Collapsed;
         _rightEdgeFade.Fill = ThemeVisuals.PlotEdgeFadeBrush(isLeadingEdge: false);
+        _rightEdgeFade.Visibility = Visibility.Collapsed;
     }
 
     private void DrawGrid(double width, double height, DateTimeOffset start, DateTimeOffset end, double maxValue, bool includeLabels = true)
@@ -1047,25 +1055,15 @@ public sealed class TelemetryChart : UserControl
         var bottomY = TopPadding + plotHeight;
         var divisions = width >= 760 ? 5 : width >= 540 ? 4 : 3;
 
-        for (var index = 0; index < divisions; index++)
-        {
-            var band = Pooled(_gridBands, index, _gridCanvas, () => new Rectangle { IsHitTestVisible = false });
-            band.Width = plotWidth;
-            band.Height = plotHeight / divisions;
-            band.Fill = gridBrush;
-            band.Opacity = index % 2 == 0 ? 0.06 : 0.03;
-            Canvas.SetLeft(band, LeftPadding);
-            Canvas.SetTop(band, TopPadding + ((plotHeight / divisions) * index));
-        }
-
-        HideFrom(_gridBands, divisions);
+        // No alternating bands (1.2.1): on a flat plot the horizontal rules are enough.
+        HideFrom(_gridBands, 0);
 
         for (var index = 0; index <= divisions; index++)
         {
             var y = TopPadding + ((plotHeight / divisions) * index);
             var row = Pooled(_gridRows, index, _gridCanvas, () => new Line { StrokeThickness = 1, IsHitTestVisible = false });
             row.Stroke = gridBrush;
-            row.Opacity = index is 0 || index == divisions ? 0.28 : 0.16;
+            row.Opacity = index == divisions ? 0.24 : 0.12;
             row.X1 = LeftPadding;
             row.X2 = LeftPadding + plotWidth;
             row.Y1 = y;
@@ -1074,21 +1072,11 @@ public sealed class TelemetryChart : UserControl
 
         HideFrom(_gridRows, divisions + 1);
 
-        var columnIndex = 0;
         var labelIndex = 0;
         for (var index = 0; index <= divisions; index++)
         {
             var x = LeftPadding + ((plotWidth / divisions) * index);
-            if (index is not 0 && index != divisions)
-            {
-                var column = Pooled(_gridColumns, columnIndex++, _gridCanvas, () => new Line { StrokeThickness = 1, Opacity = 0.08, IsHitTestVisible = false });
-                column.Stroke = gridBrush;
-                column.X1 = x;
-                column.X2 = x;
-                column.Y1 = TopPadding;
-                column.Y2 = bottomY;
-            }
-
+            // No vertical gridlines (1.2.1): the time labels mark the columns.
             if (!includeLabels)
             {
                 continue;
@@ -1115,7 +1103,7 @@ public sealed class TelemetryChart : UserControl
             Canvas.SetTop(label, bottomY + 4);
         }
 
-        HideFrom(_gridColumns, columnIndex);
+        HideFrom(_gridColumns, 0);
         HideFrom(_timeLabels, labelIndex);
 
         _ceilingLabel ??= AddAxisLabel(10);
@@ -1162,7 +1150,8 @@ public sealed class TelemetryChart : UserControl
             Child = label,
             Padding = new Thickness(3, 0, 3, 1),
             CornerRadius = new CornerRadius(3),
-            Background = ResolveBrush("SurfaceInsetBrush", "#091321"),
+            // The card's colour, now that the plot has no bed of its own.
+            Background = ResolveBrush("SurfaceBrush", "#1C1F22"),
             IsHitTestVisible = false,
         });
         return label;
@@ -1539,7 +1528,8 @@ public sealed class TelemetryChart : UserControl
         var local = timestamp.LocalDateTime;
         var isToday = local.Date == DateTime.Today;
 
-        if (window <= TimeSpan.FromMinutes(5))
+        // Seconds only for the shortest ranges: on 5 minutes, "3:58:44 PM" was noise.
+        if (window <= TimeSpan.FromMinutes(2))
         {
             return TimeLabels.LongTime(local);
         }

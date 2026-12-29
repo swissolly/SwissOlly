@@ -2363,15 +2363,6 @@ public sealed class MetricPanelViewModel : ObservableObject
             return;
         }
 
-        // Use total system memory for meter scaling (not peak process)
-        // so bars represent proportion of total RAM, not relative to each other
-        var totalMemory = LatestBufferValue("total-gb");
-        if (totalMemory <= 0)
-        {
-            totalMemory = LatestBufferValue("used-gb") + LatestBufferValue("available-gb");
-        }
-        totalMemory = Math.Max(1d, totalMemory);
-
         // Copy to array for in-place sort (avoids LINQ OrderBy allocations)
         var sorted = new ProcessActivitySample[sourceProcesses.Count];
         for (var i = 0; i < sourceProcesses.Count; i++)
@@ -2414,40 +2405,39 @@ public sealed class MetricPanelViewModel : ObservableObject
         var visibleCount = _processListExpanded
             ? Math.Min(sorted.Length, expandedVisibleRows)
             : Math.Min(sorted.Length, defaultVisibleRows);
+        // Bars are relative to the busiest row shown: against the whole PC, 0.1-0.6% rows drew
+        // bars too short to see, so the column carried no information.
+        var largest = 0d;
+        for (var i = 0; i < visibleCount; i++)
+        {
+            largest = Math.Max(largest, isMemoryPanel ? sorted[i].MemoryGigabytes : sorted[i].CpuPercent);
+        }
+
         var rows = new ProcessListItemViewModel[visibleCount];
         for (var i = 0; i < visibleCount; i++)
         {
-            rows[i] = CreateProcessRow(sorted[i], totalMemory);
+            rows[i] = CreateProcessRow(sorted[i], isMemoryPanel, largest);
         }
 
         ProcessRows = rows;
     }
 
-    private ProcessListItemViewModel CreateProcessRow(ProcessActivitySample process, double totalMemory)
+    private ProcessListItemViewModel CreateProcessRow(ProcessActivitySample process, bool isMemoryPanel, double largest)
     {
         var isPinned = _pinnedProcesses.Contains(process.Name);
         var seriesKey = $"{ProcessSeriesPrefix}{process.Name}";
         Brush? chartColor = _perProcessChartsEnabled && _buffers.TryGetValue(seriesKey, out var buf) ? buf.StrokeBrush : null;
-
-        if (string.Equals(PanelKey, "memory", StringComparison.OrdinalIgnoreCase))
-        {
-            // Meter bar shows proportion of TOTAL system RAM, not relative to peak process
-            return new ProcessListItemViewModel(
-                $"{process.ProcessId}",
-                process.Name,
-                FormatCapacity(process.MemoryGigabytes),
-                $"{process.CpuPercent:0.#}% cpu · {FormatCompactCount(process.ThreadCount)} threads",
-                Math.Clamp(process.MemoryGigabytes / totalMemory, 0d, 1d),
-                isPinned,
-                chartColor);
-        }
+        // One caption format for both lists (memory used to say "0.7% cpu · 25 threads", no PID).
+        var caption = $"{FormatCompactCount(process.ThreadCount)} threads · PID {process.ProcessId}";
+        var value = isMemoryPanel ? process.MemoryGigabytes : process.CpuPercent;
+        var intensity = largest > 0 ? Math.Clamp(value / largest, 0d, 1d) : 0d;
 
         return new ProcessListItemViewModel(
             $"{process.ProcessId}",
             process.Name,
-            $"{process.CpuPercent:0.#}%",
-            $"{FormatCompactCount(process.ThreadCount)} threads · PID {process.ProcessId}",
-            Math.Clamp(process.CpuPercent / 100d, 0d, 1d),
+            isMemoryPanel ? FormatCapacity(process.MemoryGigabytes) : $"{process.CpuPercent:0.#}%",
+            caption,
+            intensity,
             isPinned,
             chartColor);
     }
@@ -2539,8 +2529,9 @@ public sealed class MetricPanelViewModel : ObservableObject
                 // Richer at the crest and falling away faster. The previous 64 top alpha was
                 // further multiplied by the chart's 0.7 layer opacity, landing near 18% — enough
                 // to tint the plot bed but too weak to give the trace any body.
-                new GradientStop { Color = ColorHelper.FromArgb(120, color.R, color.G, color.B), Offset = 0 },
-                new GradientStop { Color = ColorHelper.FromArgb(38, color.R, color.G, color.B), Offset = 0.45 },
+                // 1.2.1: softer again (was 120/38) once the plot sat flat on the card.
+                new GradientStop { Color = ColorHelper.FromArgb(92, color.R, color.G, color.B), Offset = 0 },
+                new GradientStop { Color = ColorHelper.FromArgb(24, color.R, color.G, color.B), Offset = 0.45 },
                 new GradientStop { Color = ColorHelper.FromArgb(0, color.R, color.G, color.B), Offset = 1.0 },
             },
         };
