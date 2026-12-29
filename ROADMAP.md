@@ -15,7 +15,20 @@ and plans change.
 
 Ideas and bug reports are welcome as [issues](https://github.com/swissolly/SwissOlly/issues/new/choose).
 
-## 1.2.0 (current)
+## 1.2.2 (current)
+
+A maintenance release: "Peak" captions show the highest reading in view, panels further down
+the page are current when you scroll to them, and SwissOlly moves to .NET 10 so it keeps
+getting security fixes. The full notes are in
+[docs/release-notes/v1.2.2.md](docs/release-notes/v1.2.2.md).
+
+## 1.2.1
+
+FPS that recovers on its own after a failed start, a Check for updates button (it goes online
+only when clicked), the version in Settings, and installers named without the version. The
+full notes are in [docs/release-notes/v1.2.1.md](docs/release-notes/v1.2.1.md).
+
+## 1.2.0
 
 The first release under the SwissOlly name (previously Vaktr). The full notes are in
 [docs/release-notes/v1.2.0.md](docs/release-notes/v1.2.0.md).
