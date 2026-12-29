@@ -59,6 +59,8 @@ Targets borderless and windowed-fullscreen games. True exclusive fullscreen isn'
 
 Reading the per-process present rate requires membership in the built-in **Performance Log Users** group. The installer offers to add you (the "Allow exact FPS" option, on by default) so SwissOlly itself runs as a normal user process, and uninstalling removes that membership again. Windows only applies group changes to a new logon token, so **sign out and back in once after installing**. Until then the FPS field shows `--` rather than the monitor refresh rate.
 
+Some anti-cheat blocks the Windows event tracing FPS comes from while its game runs. Battlefield 6 is one: FPS reads `--` there (AMD's and NVIDIA's overlays read N/A too), and the other readings still work. SwissOlly doesn't try to get around anti-cheat. The game's own Performance Overlay (Graphics > Advanced) shows FPS.
+
 ## Settings
 
 - **Collection:** scrape interval, 1–60 seconds
