@@ -350,7 +350,10 @@ public sealed partial class ShellWindow
             // An invalid entry says so; it used to show the 2-second default as if that were set.
             () => IsScrapeDraftInvalid() ? "Not a valid interval" : FormatScrapeInterval(GetDraftScrapeIntervalSeconds()),
             () => IsScrapeDraftInvalid() ? "Use whole seconds from 1 to 60"
-                : string.IsNullOrWhiteSpace(_draftScrapeIntervalInput) ? "Default" : "Custom interval",
+                // "Custom interval" read oddly under a preset chip such as 10s.
+                : GetDraftScrapeIntervalSeconds() == SwissOllyConfig.DefaultScrapeIntervalSeconds
+                    ? "Default"
+                    : $"The default is every {SwissOllyConfig.DefaultScrapeIntervalSeconds} seconds",
             new StackPanel
             {
                 Spacing = 14,
@@ -457,7 +460,7 @@ public sealed partial class ShellWindow
                 BuildOverlayEditorCard(wide: settingsColumns >= 2),
                 CreateSettingsSectionHeader("Startup and closing", "Applies as soon as you choose"),
                 BuildWindowBehaviorCard(wide: settingsColumns >= 2),
-                CreateSettingsSectionHeader("About", "Links open in your browser"),
+                CreateSettingsSectionHeader("About", "Version and updates"),
                 BuildAboutCard(),
             },
         };
@@ -1057,7 +1060,7 @@ public sealed partial class ShellWindow
             "window",
             "WINDOW",
             () => _viewModel.LaunchOnStartup ? "Starts with Windows" : "Starts when you open it",
-            () => _viewModel.MinimizeToTray ? "Closing keeps it running in the tray" : "Closing exits SwissOlly",
+            () => _viewModel.MinimizeToTray ? "Closing the window keeps it running in the tray" : "Closing the window exits SwissOlly",
             body);
     }
 
@@ -1096,7 +1099,6 @@ public sealed partial class ShellWindow
     private Border BuildAboutCard()
     {
         _updateCheckChip = CreateActionChip("Check for updates", (_, _) => CheckForUpdates());
-        var copyChip = CreateActionChip("Copy version info", (_, _) => CopyVersionInfo());
         var notesChip = CreateActionChip("Release notes", (_, _) => OpenInBrowser(AppVersionInfo.ReleaseNotesUrl(s_versionNumber)));
         var bugChip = CreateActionChip("Report a bug", (_, _) => OpenInBrowser(AppVersionInfo.BugReportUrl(s_versionNumber, s_architecture, s_windowsName)));
         var sourceChip = CreateActionChip("Source and license", (_, _) => OpenInBrowser(AppVersionInfo.RepositoryUrl));
@@ -1130,38 +1132,19 @@ public sealed partial class ShellWindow
             Spacing = 8,
             Children =
             {
-                CreateChipWrapRow(_updateCheckChip, copyChip, notesChip, bugChip, sourceChip),
+                CreateChipWrapRow(_updateCheckChip, notesChip, bugChip, sourceChip),
                 updateRow,
-                CreateMutedText("Check for updates asks GitHub whether a newer version exists, and sends nothing about this PC. It's the only time SwissOlly goes online. Report a bug fills in the version and Windows build for you.", 12),
+                CreateMutedText("Check for updates asks GitHub whether a newer version exists and sends nothing about this PC; it's the only time SwissOlly goes online. Report a bug fills in your version and Windows build.", 12),
             },
         };
 
+        // "VERSION", not "ABOUT": the section heading above already says About.
         return CreateControlEditorCard(
             "about",
-            "ABOUT",
+            "VERSION",
             () => $"SwissOlly {s_versionNumber}",
             () => $"{s_architecture} · {s_windowsName}" + (s_versionCommit is null ? string.Empty : $" · commit {s_versionCommit}"),
             body);
-    }
-
-    private void CopyVersionInfo()
-    {
-        try
-        {
-            var package = new DataPackage();
-            package.SetText(AppVersionInfo.Diagnostics(s_versionNumber, s_versionCommit, s_architecture, s_windowsName));
-            Clipboard.SetContent(package);
-            // Keeps the text on the clipboard after SwissOlly closes.
-            Clipboard.Flush();
-            _viewModel.SetStatus("Version info copied", StatusSeverity.Healthy, TimeSpan.FromSeconds(4));
-        }
-        catch (Exception ex)
-        {
-            // The clipboard can be held open by another app for a moment.
-            _viewModel.SetStatus($"Couldn't copy: {ex.Message}", StatusSeverity.Issue, TimeSpan.FromSeconds(6));
-        }
-
-        UpdateStatusText();
     }
 
     /// <summary>
@@ -1611,6 +1594,9 @@ public sealed partial class ShellWindow
             // A minimum, not a height: five lines at 32px need more, and a fixed height cut off
             // the last of them.
             MinHeight = 148,
+            // About a 16:5 slice of a screen: wide enough to show the corner, not half the page.
+            MaxWidth = 560,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Children =
             {
                 // Sky, then ground below a soft horizon: enough of a scene to judge colours on.

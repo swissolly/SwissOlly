@@ -764,7 +764,7 @@ public sealed class MainViewModel : ObservableObject
             unit = MetricUnit.Percent;
         }
 
-        var panel = new MetricPanelViewModel(panelKey, title, category, unit)
+        var panel = new MetricPanelViewModel(panelKey, PanelTitleText.ForDisplay(panelKey, title), category, unit)
         {
             SelectedRange = MapToRangePreset(SelectedWindowMinutes),
             SizePreset = _panelSizePresets.GetValueOrDefault(panelKey, PanelSizePreset.Standard),

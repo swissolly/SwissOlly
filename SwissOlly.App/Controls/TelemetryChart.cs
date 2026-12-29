@@ -87,7 +87,7 @@ public sealed class TelemetryChart : UserControl
     private bool _pointerFlushQueued;
     private Windows.Foundation.Point _pendingPointerPosition;
     private Action<double>? _pointerFlush;
-    private readonly List<(Border Tooltip, Line Marker)> _pinnedTooltips = [];
+    private readonly List<(Border Tooltip, Line Marker, DateTimeOffset Anchor)> _pinnedTooltips = [];
 
 
     private static readonly FontFamily s_numericFont = new("Segoe UI Variable Text");
@@ -642,6 +642,7 @@ public sealed class TelemetryChart : UserControl
         _lastResolvedMaxValue = maxValue;
         var plotWidth = Math.Max(16d, width - LeftPadding - RightPadding);
         var plotHeight = Math.Max(16d, height - TopPadding - BottomPadding);
+        RepositionPinnedTooltips(start, end, plotWidth, plotHeight);
         var plotBottom = TopPadding + plotHeight;
         var seriesCount = series.Count;
         var drawFilledArea = seriesCount <= 3;
@@ -1767,9 +1768,13 @@ public sealed class TelemetryChart : UserControl
     }
 
     private bool TryBuildHoverSnapshot(double pointerX, double plotWidth, double plotHeight, out double hoverX, out string tooltip)
+        => TryBuildHoverSnapshot(pointerX, plotWidth, plotHeight, out hoverX, out tooltip, out _);
+
+    private bool TryBuildHoverSnapshot(double pointerX, double plotWidth, double plotHeight, out double hoverX, out string tooltip, out DateTimeOffset anchor)
     {
         hoverX = 0d;
         tooltip = string.Empty;
+        anchor = default;
 
         if (_lastResolvedMaxValue <= 0d)
         {
@@ -1820,6 +1825,7 @@ public sealed class TelemetryChart : UserControl
             return false;
         }
 
+        anchor = anchorTime.Value;
         hoverX = Project(
             new MetricPoint(anchorTime.Value, 0d),
             LeftPadding,
@@ -1922,7 +1928,7 @@ public sealed class TelemetryChart : UserControl
 
         var plotWidth = Math.Max(16d, ActualWidth - LeftPadding - RightPadding);
         var plotHeight = Math.Max(16d, ActualHeight - TopPadding - BottomPadding);
-        if (!TryBuildHoverSnapshot(pointerX, plotWidth, plotHeight, out var hoverX, out var tooltip))
+        if (!TryBuildHoverSnapshot(pointerX, plotWidth, plotHeight, out var hoverX, out var tooltip, out var anchor))
         {
             return;
         }
@@ -1933,10 +1939,6 @@ public sealed class TelemetryChart : UserControl
             Stroke = ResolveBrush("AccentStrongBrush", "#B7F7FF"),
             StrokeThickness = 1,
             Opacity = 0.6,
-            X1 = hoverX,
-            X2 = hoverX,
-            Y1 = TopPadding,
-            Y2 = TopPadding + plotHeight,
             IsHitTestVisible = false,
         };
 
@@ -1969,26 +1971,57 @@ public sealed class TelemetryChart : UserControl
 
         _interactionCanvas.Children.Add(markerLine);
         _interactionCanvas.Children.Add(pinnedBorder);
+        PlacePinnedTooltip(pinnedBorder, markerLine, hoverX, plotHeight);
 
-        // Position the tooltip to the right of the marker, flipping left if near the edge
-        pinnedBorder.Measure(new Windows.Foundation.Size(220, double.PositiveInfinity));
-        var desired = pinnedBorder.DesiredSize;
-        var tooltipLeft = hoverX + 10;
-        if (tooltipLeft + desired.Width + 8 > ActualWidth)
+        _pinnedTooltips.Add((pinnedBorder, markerLine, anchor));
+    }
+
+    /// <summary>
+    /// Keeps a pinned reading on its sample as a live chart moves on, and removes it once that
+    /// sample scrolls out of the window. Pixels alone left it over whatever came later.
+    /// </summary>
+    private void RepositionPinnedTooltips(DateTimeOffset start, DateTimeOffset end, double plotWidth, double plotHeight)
+    {
+        if (_pinnedTooltips.Count == 0)
         {
-            tooltipLeft = hoverX - desired.Width - 10;
+            return;
         }
 
-        Canvas.SetLeft(pinnedBorder, Math.Clamp(tooltipLeft, 8, Math.Max(8, ActualWidth - desired.Width - 8)));
-        Canvas.SetTop(pinnedBorder, Math.Clamp(TopPadding + 8, TopPadding, Math.Max(TopPadding, ActualHeight - desired.Height - 8)));
+        var (tooltip, marker, anchor) = _pinnedTooltips[0];
+        if (anchor < start || anchor > end)
+        {
+            ClearPinnedTooltips();
+            return;
+        }
 
-        _pinnedTooltips.Add((pinnedBorder, markerLine));
+        var x = Project(new MetricPoint(anchor, 0d), LeftPadding, TopPadding, plotWidth, plotHeight, start, end, 1d).X;
+        PlacePinnedTooltip(tooltip, marker, x, plotHeight);
+    }
+
+    /// <summary>The marker at <paramref name="x"/>, its tooltip to the right, flipping left near the edge.</summary>
+    private void PlacePinnedTooltip(Border tooltip, Line marker, double x, double plotHeight)
+    {
+        marker.X1 = x;
+        marker.X2 = x;
+        marker.Y1 = TopPadding;
+        marker.Y2 = TopPadding + plotHeight;
+
+        tooltip.Measure(new Windows.Foundation.Size(220, double.PositiveInfinity));
+        var desired = tooltip.DesiredSize;
+        var tooltipLeft = x + 10;
+        if (tooltipLeft + desired.Width + 8 > ActualWidth)
+        {
+            tooltipLeft = x - desired.Width - 10;
+        }
+
+        Canvas.SetLeft(tooltip, Math.Clamp(tooltipLeft, 8, Math.Max(8, ActualWidth - desired.Width - 8)));
+        Canvas.SetTop(tooltip, Math.Clamp(TopPadding + 8, TopPadding, Math.Max(TopPadding, ActualHeight - desired.Height - 8)));
     }
 
     /// <summary>Removes all pinned tooltips from the chart.</summary>
     public void ClearPinnedTooltips()
     {
-        foreach (var (tooltip, marker) in _pinnedTooltips)
+        foreach (var (tooltip, marker, _) in _pinnedTooltips)
         {
             _interactionCanvas.Children.Remove(tooltip);
             _interactionCanvas.Children.Remove(marker);

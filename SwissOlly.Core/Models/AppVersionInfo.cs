@@ -53,7 +53,7 @@ public static class AppVersionInfo
             ? $"Windows {(osVersion.Build >= 22000 ? 11 : 10)} (build {osVersion.Build})"
             : $"Windows {osVersion}";
 
-    /// <summary>The line "Copy version info" puts on the clipboard, for bug reports.</summary>
+    /// <summary>The line that heads fps.log, so a log in a bug report says which build wrote it.</summary>
     public static string Diagnostics(string number, string? commit, string architecture, string windows) =>
         $"SwissOlly {number}{(commit is null ? string.Empty : $" ({commit})")}, {architecture}, {windows}";
 
