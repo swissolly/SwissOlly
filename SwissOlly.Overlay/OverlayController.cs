@@ -425,8 +425,13 @@ public sealed class OverlayController : IDisposable
 
     private static Color ParseColor(string hex)
     {
-        try { return ColorTranslator.FromHtml(hex); }
-        catch { return Color.FromArgb(0x66, 0xE7, 0xFF); }
+        // Parsed here rather than by ColorTranslator, which System.Drawing.Common 9 and later
+        // moved to another assembly (an ambiguous type for this project).
+        var normalized = OverlayConfig.NormalizeHexColor(hex);
+        if (normalized is null) return Color.FromArgb(0x66, 0xE7, 0xFF);
+
+        int rgb = Convert.ToInt32(normalized[1..], 16);
+        return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     }
 
     public void Dispose()

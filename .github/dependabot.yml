@@ -1,7 +1,10 @@
 version: 2
 updates:
+  # Pull requests go to dev, like every other branch; dev goes to main in a release.
+  # Dependabot reads this file from main only, so this takes effect once it's released.
   - package-ecosystem: nuget
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -20,6 +23,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
