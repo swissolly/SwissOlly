@@ -2773,6 +2773,9 @@ public sealed partial class ShellWindow : Window
 
         // With its ▾: a bare "5m" didn't read as something that opens.
         _globalRangeButton.Text = GetGlobalRangeButtonText();
+        // The chip names itself from its text; "5m ▾" read aloud says neither what it is nor the ▾.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_globalRangeButton,
+            $"Time range: {_globalRangeButton.Text.TrimEnd('▾', ' ')}");
         _globalRangeButton.IsActive = _globalRangeEditorVisible;
         _globalRangeButton.IsFilled = true;
         var hasZoomedPanels = _viewModel.DashboardPanels.Any(panel => panel.IsZoomed);

@@ -1397,6 +1397,7 @@ public sealed class TelemetryPanelCard : UserControl
         _titleText.Text = panel.Title;
         _currentValueText.Text = panel.CurrentValue;
         _secondaryValueText.Text = panel.SecondaryValue;
+        UpdateAutomationNames(panel);
         _scaleText.Text = panel.ScaleLabel;
         _chart.EmptyStateText = panel.EmptyStateText;
         _chart.IsLoading = panel.IsHistoryLoading;
@@ -2017,6 +2018,32 @@ public sealed class TelemetryPanelCard : UserControl
     }
 
     private double _cardHeight;
+
+    private string? _automationTitle;
+    private string? _automationSummary;
+
+    /// <summary>
+    /// What a screen reader says for the card ("CPU Total, 8.9%, 4.21 GHz · 312 processes") and its
+    /// Processes button ("CPU Total processes": every panel's button was just "Processes").
+    /// Set only when the text changes, since this runs on every sample.
+    /// </summary>
+    private void UpdateAutomationNames(MetricPanelViewModel panel)
+    {
+        var summary = string.IsNullOrWhiteSpace(panel.SecondaryValue)
+            ? $"{panel.Title}, {panel.CurrentValue}"
+            : $"{panel.Title}, {panel.CurrentValue}, {panel.SecondaryValue}";
+        if (!string.Equals(summary, _automationSummary, StringComparison.Ordinal))
+        {
+            _automationSummary = summary;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, summary);
+        }
+
+        if (!string.Equals(panel.Title, _automationTitle, StringComparison.Ordinal))
+        {
+            _automationTitle = panel.Title;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_processToggleButton, $"{panel.Title} processes");
+        }
+    }
 
     /// <summary>
     /// The chart is the panel: the legend only gets what is left once the header and a readable
