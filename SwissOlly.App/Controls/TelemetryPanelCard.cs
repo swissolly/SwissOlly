@@ -168,8 +168,8 @@ public sealed class TelemetryPanelCard : UserControl
 
         _badgeIconHost = new Grid
         {
-            Width = 16,
-            Height = 16,
+            Width = 14,
+            Height = 14,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -195,8 +195,9 @@ public sealed class TelemetryPanelCard : UserControl
 
         _badgeBorder = new Border
         {
-            Width = 36,
-            Height = 36,
+            // 30px (was 36): the icon labels the panel; it shouldn't outweigh the title.
+            Width = 30,
+            Height = 30,
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(UiMetrics.Hairline),
             Background = ResolveBrush("SurfaceInsetBrush", "#091321"),
@@ -595,19 +596,11 @@ public sealed class TelemetryPanelCard : UserControl
         };
         _cardBorder.SizeChanged += (_, e) =>
         {
-            // The chart is the panel: the legend only gets what is left once the header and a
-            // readable plot are placed, up to a third of the card, and steps aside entirely on
-            // short cards. A flat third let a 16-core legend squash the plot to ~35px.
-            const double headerAndPaddingHeight = 166;
-            const double minimumReadableChartHeight = 120;
-            const double minimumUsefulLegendHeight = 56;
-            var available = e.NewSize.Height - headerAndPaddingHeight - minimumReadableChartHeight;
-            _legendScroller.MaxHeight = available < minimumUsefulLegendHeight
-                ? 0
-                : Math.Min(available, e.NewSize.Height * 0.33);
-            // Opacity, not Visibility: several paths own the divider's visibility already.
-            _legendDivider.Opacity = _legendScroller.MaxHeight > 0 ? 1 : 0;
+            _cardHeight = e.NewSize.Height;
+            UpdateLegendCap();
         };
+        // Rows arrive after the card is sized; their height decides where the cap snaps.
+        _legendHost.SizeChanged += (_, _) => UpdateLegendCap();
 
         // In edit mode the whole card body is the move handle.
         _cardBorder.PointerPressed += (_, e) => BeginGesturePointer(ResizeEdge.None, _cardBorder, e);
@@ -1365,7 +1358,7 @@ public sealed class TelemetryPanelCard : UserControl
             _footerText.Visibility = Visibility.Collapsed;
             _scaleText.Text = string.Empty;
             _scalePill.Visibility = Visibility.Collapsed;
-            _titleText.Text = "Telemetry";
+            _titleText.Text = "Panel";
             _currentValueText.Text = "Waiting";
             _secondaryValueText.Text = "Collecting hardware samples";
             _chart.Series = Array.Empty<ChartSeriesViewModel>();
@@ -1405,6 +1398,7 @@ public sealed class TelemetryPanelCard : UserControl
         _titleText.Text = panel.Title;
         _currentValueText.Text = panel.CurrentValue;
         _secondaryValueText.Text = panel.SecondaryValue;
+        UpdateAutomationNames(panel);
         _scaleText.Text = panel.ScaleLabel;
         _chart.EmptyStateText = panel.EmptyStateText;
         _chart.IsLoading = panel.IsHistoryLoading;
@@ -2022,6 +2016,64 @@ public sealed class TelemetryPanelCard : UserControl
         }
 
         Panel?.ResetZoom();
+    }
+
+    private double _cardHeight;
+
+    private string? _automationTitle;
+    private string? _automationSummary;
+
+    /// <summary>
+    /// What a screen reader says for the card ("CPU Total, 8.9%, 4.21 GHz · 312 processes") and its
+    /// Processes button ("CPU Total processes": every panel's button was just "Processes").
+    /// Set only when the text changes, since this runs on every sample.
+    /// </summary>
+    private void UpdateAutomationNames(MetricPanelViewModel panel)
+    {
+        var summary = string.IsNullOrWhiteSpace(panel.SecondaryValue)
+            ? $"{panel.Title}, {panel.CurrentValue}"
+            : $"{panel.Title}, {panel.CurrentValue}, {panel.SecondaryValue}";
+        if (!string.Equals(summary, _automationSummary, StringComparison.Ordinal))
+        {
+            _automationSummary = summary;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, summary);
+        }
+
+        if (!string.Equals(panel.Title, _automationTitle, StringComparison.Ordinal))
+        {
+            _automationTitle = panel.Title;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_processToggleButton, $"{panel.Title} processes");
+        }
+    }
+
+    /// <summary>
+    /// The chart is the panel: the legend only gets what is left once the header and a readable
+    /// plot are placed, up to a third of the card, and steps aside entirely on short cards (a flat
+    /// third let a 16-core legend squash the plot to ~35px). The cap is a whole number of rows, so
+    /// a legend that doesn't fit scrolls instead of showing a row cut in half.
+    /// </summary>
+    private void UpdateLegendCap()
+    {
+        const double headerAndPaddingHeight = 166;
+        const double minimumReadableChartHeight = 120;
+        const double minimumUsefulLegendHeight = 56;
+        var available = _cardHeight - headerAndPaddingHeight - minimumReadableChartHeight;
+        var cap = available < minimumUsefulLegendHeight ? 0 : Math.Min(available, _cardHeight * 0.33);
+
+        if (cap > 0 && _legendHost.Children.Count > 0 && _legendHost.Children[0] is FrameworkElement firstRow && firstRow.ActualHeight > 0)
+        {
+            var pitch = firstRow.ActualHeight + _legendHost.Spacing;
+            var rows = Math.Floor((cap + _legendHost.Spacing) / pitch);
+            if (rows >= 1)
+            {
+                // A pixel of slack so rounding never adds a scroll bar to a legend that fits.
+                cap = (rows * pitch) - _legendHost.Spacing + 1;
+            }
+        }
+
+        _legendScroller.MaxHeight = cap;
+        // Opacity, not Visibility: several paths own the divider's visibility already.
+        _legendDivider.Opacity = cap > 0 ? 1 : 0;
     }
 
     private static (ClickableBorder Row, Border InnerBorder, TextBlock NameText, TextBlock ValueText, Ellipse Dot, Line Pattern) CreateLegendRow(string name, Brush strokeBrush)

@@ -578,7 +578,7 @@ public sealed partial class ShellWindow : Window
 
         if (panels.Length == 0)
         {
-            _dashboardGrid.Children.Add(CreatePlaceholderCard("Live board", "Telemetry wakes up after the first local sample arrives."));
+            _dashboardGrid.Children.Add(CreatePlaceholderCard("Live board", "Charts appear after the first sample."));
             return;
         }
 
@@ -793,7 +793,7 @@ public sealed partial class ShellWindow : Window
     {
         try
         {
-            _viewModel.SetStatus("Starting telemetry", StatusSeverity.Pending);
+            _viewModel.SetStatus("Starting", StatusSeverity.Pending);
             UpdateStatusText();
 
             // Open the store first, on a worker. Initialization is idempotent, so the collector's
@@ -1052,7 +1052,7 @@ public sealed partial class ShellWindow : Window
             var collectorRestartRequired = scrapeChanged || storageChanged;
 
             _viewModel.SetStatus(collectorRestartRequired
-                ? "Applying telemetry settings"
+                ? "Applying settings"
                 : retentionLowered
                     ? "Saving settings and pruning older history"
                     : themeChanged
@@ -1440,7 +1440,7 @@ public sealed partial class ShellWindow : Window
             StartupTrace.WriteException("Collection failed", ex);
             if (!_hasReceivedFirstSnapshot)
             {
-                _viewModel.SetStatus($"Telemetry retrying: {ex.Message}", StatusSeverity.Issue);
+                _viewModel.SetStatus($"Reading failed, retrying: {ex.Message}", StatusSeverity.Issue);
                 UpdateStatusText();
             }
         });
@@ -1814,6 +1814,12 @@ public sealed partial class ShellWindow : Window
                     UpdateStatusText();
                 });
             };
+            controller.StatusResolved += msg =>
+                _ = _uiQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                {
+                    _viewModel.SetStatus(msg, StatusSeverity.Healthy, TimeSpan.FromSeconds(10));
+                    UpdateStatusText();
+                });
 
             HotkeyInterop.Install(shellHwnd, id => controller.OnWmHotkey(id));
 
@@ -2396,7 +2402,7 @@ public sealed partial class ShellWindow : Window
             else
             {
                 _viewModel.SetStatus(_viewModel.DashboardPanels.Count > 0
-                    ? "Streaming local telemetry"
+                    ? "Live"
                     : "Waiting for first sample", _viewModel.DashboardPanels.Count > 0 ? StatusSeverity.Healthy : StatusSeverity.Pending);
                 UpdateStatusText();
             }
@@ -2609,7 +2615,7 @@ public sealed partial class ShellWindow : Window
                 _viewModel.SetHistoryLoading(false);
                 if (!_hasReceivedFirstSnapshot)
                 {
-                    _viewModel.SetStatus("History unavailable, starting live telemetry", StatusSeverity.Issue);
+                    _viewModel.SetStatus("History unavailable; showing live readings only", StatusSeverity.Issue);
                     UpdateStatusText();
                 }
             });
@@ -2767,8 +2773,12 @@ public sealed partial class ShellWindow : Window
 
         // With its ▾: a bare "5m" didn't read as something that opens.
         _globalRangeButton.Text = GetGlobalRangeButtonText();
+        // The chip names itself from its text; "5m ▾" read aloud says neither what it is nor the ▾.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_globalRangeButton,
+            $"Time range: {_globalRangeButton.Text.TrimEnd('▾', ' ')}");
         _globalRangeButton.IsActive = _globalRangeEditorVisible;
-        _globalRangeButton.IsFilled = true;
+        // A plain chip (1.2.1): filled, it was the loudest thing on the page. Filled is for Apply.
+        _globalRangeButton.IsFilled = false;
         var hasZoomedPanels = _viewModel.DashboardPanels.Any(panel => panel.IsZoomed);
         _globalResetZoomButton.Visibility = hasZoomedPanels && !_isLayoutEditMode ? Visibility.Visible : Visibility.Collapsed;
         _globalResetZoomButton.Opacity = 1d;

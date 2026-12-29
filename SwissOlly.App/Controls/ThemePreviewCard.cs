@@ -52,8 +52,10 @@ internal sealed class ThemePreviewCard : UserControl
             FontFamily = new FontFamily("Segoe UI Variable Text"),
             FontSize = 11,
             Foreground = ThemeVisuals.ResolveBrush("TextMutedBrush", "#90959D"),
+            // Up to two lines: eight cards to a row cut "Soft arctic blue-grey" short.
             TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.WrapWholeWords,
+            MaxLines = 2,
         };
 
         _checkBadge = new Border

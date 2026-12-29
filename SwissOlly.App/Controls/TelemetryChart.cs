@@ -87,7 +87,7 @@ public sealed class TelemetryChart : UserControl
     private bool _pointerFlushQueued;
     private Windows.Foundation.Point _pendingPointerPosition;
     private Action<double>? _pointerFlush;
-    private readonly List<(Border Tooltip, Line Marker)> _pinnedTooltips = [];
+    private readonly List<(Border Tooltip, Line Marker, DateTimeOffset Anchor)> _pinnedTooltips = [];
 
 
     private static readonly FontFamily s_numericFont = new("Segoe UI Variable Text");
@@ -642,6 +642,7 @@ public sealed class TelemetryChart : UserControl
         _lastResolvedMaxValue = maxValue;
         var plotWidth = Math.Max(16d, width - LeftPadding - RightPadding);
         var plotHeight = Math.Max(16d, height - TopPadding - BottomPadding);
+        RepositionPinnedTooltips(start, end, plotWidth, plotHeight);
         var plotBottom = TopPadding + plotHeight;
         var seriesCount = series.Count;
         var drawFilledArea = seriesCount <= 3;
@@ -649,7 +650,8 @@ public sealed class TelemetryChart : UserControl
         var pointBudget = ResolvePointBudget(width, seriesCount, end - start);
         // A touch heavier for sparse series — a confident trace over a soft fill is what makes a
         // chart read as designed rather than plotted.
-        var strokeThickness = seriesCount <= 2 ? 2.4d : seriesCount <= 6 ? 1.9d : 1.4d;
+        // 1.2.1: a little lighter (was 2.4/1.9/1.4) now the plot sits flat on the card.
+        var strokeThickness = seriesCount <= 2 ? 2.0d : seriesCount <= 6 ? 1.6d : 1.2d;
 
         UpdatePlotSurface(plotWidth, plotHeight);
         DrawGrid(width, height, start, end, maxValue);
@@ -867,7 +869,7 @@ public sealed class TelemetryChart : UserControl
                     IsHitTestVisible = false,
                 },
                 LineGeometry = lineGeometry,
-                Glow = new Ellipse { Width = 14, Height = 14, Opacity = 0.22, IsHitTestVisible = false },
+                Glow = new Ellipse { Width = 10, Height = 10, Opacity = 0.2, IsHitTestVisible = false },
                 Dot = new Ellipse { Width = 5.5, Height = 5.5, IsHitTestVisible = false },
             };
             _fillLayer.Children.Add(visual.Fill);
@@ -1031,11 +1033,18 @@ public sealed class TelemetryChart : UserControl
         // No outline. The inset fill already separates the plot from the card, and a hard
         // stroked rectangle around every chart — inside a bordered card, inside a bordered
         // panel — was the main source of the nested-boxes look.
+        // 1.2.1: the plot sits flat on the card. A plot bed darker than both the page and the
+        // card (Nord: #2B313C on #3B4252) read as a hole cut in every panel, so the bed, its
+        // accent tint and the edge fades into it are hidden; the gridlines carry the plot area.
         _plotFrame.Stroke = null;
         _plotFrame.Fill = ResolveBrush("SurfaceInsetBrush", "#091321");
+        _plotFrame.Visibility = Visibility.Collapsed;
         _plotTint.Fill = ResolveBrush("AccentSoftBrush", "#10394D");
+        _plotTint.Visibility = Visibility.Collapsed;
         _leftEdgeFade.Fill = ThemeVisuals.PlotEdgeFadeBrush(isLeadingEdge: true);
+        _leftEdgeFade.Visibility = Visibility.Collapsed;
         _rightEdgeFade.Fill = ThemeVisuals.PlotEdgeFadeBrush(isLeadingEdge: false);
+        _rightEdgeFade.Visibility = Visibility.Collapsed;
     }
 
     private void DrawGrid(double width, double height, DateTimeOffset start, DateTimeOffset end, double maxValue, bool includeLabels = true)
@@ -1046,25 +1055,15 @@ public sealed class TelemetryChart : UserControl
         var bottomY = TopPadding + plotHeight;
         var divisions = width >= 760 ? 5 : width >= 540 ? 4 : 3;
 
-        for (var index = 0; index < divisions; index++)
-        {
-            var band = Pooled(_gridBands, index, _gridCanvas, () => new Rectangle { IsHitTestVisible = false });
-            band.Width = plotWidth;
-            band.Height = plotHeight / divisions;
-            band.Fill = gridBrush;
-            band.Opacity = index % 2 == 0 ? 0.06 : 0.03;
-            Canvas.SetLeft(band, LeftPadding);
-            Canvas.SetTop(band, TopPadding + ((plotHeight / divisions) * index));
-        }
-
-        HideFrom(_gridBands, divisions);
+        // No alternating bands (1.2.1): on a flat plot the horizontal rules are enough.
+        HideFrom(_gridBands, 0);
 
         for (var index = 0; index <= divisions; index++)
         {
             var y = TopPadding + ((plotHeight / divisions) * index);
             var row = Pooled(_gridRows, index, _gridCanvas, () => new Line { StrokeThickness = 1, IsHitTestVisible = false });
             row.Stroke = gridBrush;
-            row.Opacity = index is 0 || index == divisions ? 0.28 : 0.16;
+            row.Opacity = index == divisions ? 0.32 : 0.16;
             row.X1 = LeftPadding;
             row.X2 = LeftPadding + plotWidth;
             row.Y1 = y;
@@ -1073,21 +1072,11 @@ public sealed class TelemetryChart : UserControl
 
         HideFrom(_gridRows, divisions + 1);
 
-        var columnIndex = 0;
         var labelIndex = 0;
         for (var index = 0; index <= divisions; index++)
         {
             var x = LeftPadding + ((plotWidth / divisions) * index);
-            if (index is not 0 && index != divisions)
-            {
-                var column = Pooled(_gridColumns, columnIndex++, _gridCanvas, () => new Line { StrokeThickness = 1, Opacity = 0.08, IsHitTestVisible = false });
-                column.Stroke = gridBrush;
-                column.X1 = x;
-                column.X2 = x;
-                column.Y1 = TopPadding;
-                column.Y2 = bottomY;
-            }
-
+            // No vertical gridlines (1.2.1): the time labels mark the columns.
             if (!includeLabels)
             {
                 continue;
@@ -1114,7 +1103,7 @@ public sealed class TelemetryChart : UserControl
             Canvas.SetTop(label, bottomY + 4);
         }
 
-        HideFrom(_gridColumns, columnIndex);
+        HideFrom(_gridColumns, 0);
         HideFrom(_timeLabels, labelIndex);
 
         _ceilingLabel ??= AddAxisLabel(10);
@@ -1161,7 +1150,8 @@ public sealed class TelemetryChart : UserControl
             Child = label,
             Padding = new Thickness(3, 0, 3, 1),
             CornerRadius = new CornerRadius(3),
-            Background = ResolveBrush("SurfaceInsetBrush", "#091321"),
+            // The card's colour, now that the plot has no bed of its own.
+            Background = ResolveBrush("SurfaceBrush", "#1C1F22"),
             IsHitTestVisible = false,
         });
         return label;
@@ -1538,7 +1528,8 @@ public sealed class TelemetryChart : UserControl
         var local = timestamp.LocalDateTime;
         var isToday = local.Date == DateTime.Today;
 
-        if (window <= TimeSpan.FromMinutes(5))
+        // Seconds only for the shortest ranges: on 5 minutes, "3:58:44 PM" was noise.
+        if (window <= TimeSpan.FromMinutes(2))
         {
             return TimeLabels.LongTime(local);
         }
@@ -1767,9 +1758,13 @@ public sealed class TelemetryChart : UserControl
     }
 
     private bool TryBuildHoverSnapshot(double pointerX, double plotWidth, double plotHeight, out double hoverX, out string tooltip)
+        => TryBuildHoverSnapshot(pointerX, plotWidth, plotHeight, out hoverX, out tooltip, out _);
+
+    private bool TryBuildHoverSnapshot(double pointerX, double plotWidth, double plotHeight, out double hoverX, out string tooltip, out DateTimeOffset anchor)
     {
         hoverX = 0d;
         tooltip = string.Empty;
+        anchor = default;
 
         if (_lastResolvedMaxValue <= 0d)
         {
@@ -1820,6 +1815,7 @@ public sealed class TelemetryChart : UserControl
             return false;
         }
 
+        anchor = anchorTime.Value;
         hoverX = Project(
             new MetricPoint(anchorTime.Value, 0d),
             LeftPadding,
@@ -1922,7 +1918,7 @@ public sealed class TelemetryChart : UserControl
 
         var plotWidth = Math.Max(16d, ActualWidth - LeftPadding - RightPadding);
         var plotHeight = Math.Max(16d, ActualHeight - TopPadding - BottomPadding);
-        if (!TryBuildHoverSnapshot(pointerX, plotWidth, plotHeight, out var hoverX, out var tooltip))
+        if (!TryBuildHoverSnapshot(pointerX, plotWidth, plotHeight, out var hoverX, out var tooltip, out var anchor))
         {
             return;
         }
@@ -1933,10 +1929,6 @@ public sealed class TelemetryChart : UserControl
             Stroke = ResolveBrush("AccentStrongBrush", "#B7F7FF"),
             StrokeThickness = 1,
             Opacity = 0.6,
-            X1 = hoverX,
-            X2 = hoverX,
-            Y1 = TopPadding,
-            Y2 = TopPadding + plotHeight,
             IsHitTestVisible = false,
         };
 
@@ -1969,26 +1961,57 @@ public sealed class TelemetryChart : UserControl
 
         _interactionCanvas.Children.Add(markerLine);
         _interactionCanvas.Children.Add(pinnedBorder);
+        PlacePinnedTooltip(pinnedBorder, markerLine, hoverX, plotHeight);
 
-        // Position the tooltip to the right of the marker, flipping left if near the edge
-        pinnedBorder.Measure(new Windows.Foundation.Size(220, double.PositiveInfinity));
-        var desired = pinnedBorder.DesiredSize;
-        var tooltipLeft = hoverX + 10;
-        if (tooltipLeft + desired.Width + 8 > ActualWidth)
+        _pinnedTooltips.Add((pinnedBorder, markerLine, anchor));
+    }
+
+    /// <summary>
+    /// Keeps a pinned reading on its sample as a live chart moves on, and removes it once that
+    /// sample scrolls out of the window. Pixels alone left it over whatever came later.
+    /// </summary>
+    private void RepositionPinnedTooltips(DateTimeOffset start, DateTimeOffset end, double plotWidth, double plotHeight)
+    {
+        if (_pinnedTooltips.Count == 0)
         {
-            tooltipLeft = hoverX - desired.Width - 10;
+            return;
         }
 
-        Canvas.SetLeft(pinnedBorder, Math.Clamp(tooltipLeft, 8, Math.Max(8, ActualWidth - desired.Width - 8)));
-        Canvas.SetTop(pinnedBorder, Math.Clamp(TopPadding + 8, TopPadding, Math.Max(TopPadding, ActualHeight - desired.Height - 8)));
+        var (tooltip, marker, anchor) = _pinnedTooltips[0];
+        if (anchor < start || anchor > end)
+        {
+            ClearPinnedTooltips();
+            return;
+        }
 
-        _pinnedTooltips.Add((pinnedBorder, markerLine));
+        var x = Project(new MetricPoint(anchor, 0d), LeftPadding, TopPadding, plotWidth, plotHeight, start, end, 1d).X;
+        PlacePinnedTooltip(tooltip, marker, x, plotHeight);
+    }
+
+    /// <summary>The marker at <paramref name="x"/>, its tooltip to the right, flipping left near the edge.</summary>
+    private void PlacePinnedTooltip(Border tooltip, Line marker, double x, double plotHeight)
+    {
+        marker.X1 = x;
+        marker.X2 = x;
+        marker.Y1 = TopPadding;
+        marker.Y2 = TopPadding + plotHeight;
+
+        tooltip.Measure(new Windows.Foundation.Size(220, double.PositiveInfinity));
+        var desired = tooltip.DesiredSize;
+        var tooltipLeft = x + 10;
+        if (tooltipLeft + desired.Width + 8 > ActualWidth)
+        {
+            tooltipLeft = x - desired.Width - 10;
+        }
+
+        Canvas.SetLeft(tooltip, Math.Clamp(tooltipLeft, 8, Math.Max(8, ActualWidth - desired.Width - 8)));
+        Canvas.SetTop(tooltip, Math.Clamp(TopPadding + 8, TopPadding, Math.Max(TopPadding, ActualHeight - desired.Height - 8)));
     }
 
     /// <summary>Removes all pinned tooltips from the chart.</summary>
     public void ClearPinnedTooltips()
     {
-        foreach (var (tooltip, marker) in _pinnedTooltips)
+        foreach (var (tooltip, marker, _) in _pinnedTooltips)
         {
             _interactionCanvas.Children.Remove(tooltip);
             _interactionCanvas.Children.Remove(marker);

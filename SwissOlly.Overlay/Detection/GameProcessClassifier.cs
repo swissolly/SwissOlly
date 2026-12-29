@@ -88,6 +88,13 @@ internal static class GameProcessClassifier
         "LeagueClientUx.exe",
         "XboxPcApp.exe",
         "obs64.exe",
+
+        // Anti-cheat and launch-helper windows shown while a game starts (the game's own window
+        // follows and still counts)
+        "EAAntiCheat.GameServiceLauncher.exe",
+        "EALaunchHelper.exe",
+        "start_protected_game.exe",
+        "EasyAntiCheat_EOS_Setup.exe",
     };
 
     private static readonly string WindowsDirectory =

@@ -230,8 +230,8 @@ public sealed partial class ShellWindow
                 },
             },
         };
-        ToolTipService.SetToolTip(_overviewNavigationButton, "View live system telemetry (Ctrl+1)");
-        ToolTipService.SetToolTip(_settingsNavigationButton, "Configure SwissOlly (Ctrl+2)");
+        ToolTipService.SetToolTip(_overviewNavigationButton, "Live readings and history (Ctrl+1)");
+        ToolTipService.SetToolTip(_settingsNavigationButton, "Settings (Ctrl+2)");
         Grid.SetColumn(navigationSurface, 2);
         heroGrid.Children.Add(navigationSurface);
 
@@ -289,8 +289,11 @@ public sealed partial class ShellWindow
         {
             var cards = new UniformWrapPanel
             {
-                MinItemWidth = 150,
+                // Eight dark and four light: 8, 4 or 2 per row keeps every row full and the light
+                // cards under the dark ones (seven per row left Ember alone on a second row).
+                MinItemWidth = 128,
                 MaxColumns = 8,
+                ColumnSteps = [8, 4, 2, 1],
                 ColumnSpacing = 10,
                 RowSpacing = 10,
                 Margin = new Thickness(0, 0, 0, isLight ? 0 : 8),
@@ -337,7 +340,9 @@ public sealed partial class ShellWindow
             "appearance",
             "THEME",
             () => ThemeCatalog.Get(_draftThemeMode).Label,
-            () => ThemeCatalog.Get(_draftThemeMode).Description,
+            // No caption: the selected card already shows its description, and the line sat
+            // alone under the icon.
+            () => string.Empty,
             BuildThemePicker());
 
         var scrapeBox = CreateBoundEntry(
@@ -350,7 +355,10 @@ public sealed partial class ShellWindow
             // An invalid entry says so; it used to show the 2-second default as if that were set.
             () => IsScrapeDraftInvalid() ? "Not a valid interval" : FormatScrapeInterval(GetDraftScrapeIntervalSeconds()),
             () => IsScrapeDraftInvalid() ? "Use whole seconds from 1 to 60"
-                : string.IsNullOrWhiteSpace(_draftScrapeIntervalInput) ? "Default" : "Custom interval",
+                // "Custom interval" read oddly under a preset chip such as 10s.
+                : GetDraftScrapeIntervalSeconds() == SwissOllyConfig.DefaultScrapeIntervalSeconds
+                    ? "Default"
+                    : $"The default is every {SwissOllyConfig.DefaultScrapeIntervalSeconds} seconds",
             new StackPanel
             {
                 Spacing = 14,
@@ -421,7 +429,7 @@ public sealed partial class ShellWindow
                 {
                     storageField,
                     CreateChipWrapRow(
-                        CreateActionChip("Browse folder", OnBrowseStorageClick, filled: true),
+                        CreateActionChip("Browse folder", OnBrowseStorageClick),
                         CreateActionChip("Use default", (_, _) => ResetStorageDirectory())),
                 },
             });
@@ -447,6 +455,10 @@ public sealed partial class ShellWindow
         _controlsBodyHost.Child = new StackPanel
         {
             Spacing = 12,
+            // Capped (1.2.1): on a wide window cards stretched to 600px around 250px of content,
+            // and the overlay preview sat half a screen away from its controls.
+            MaxWidth = 1200,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Children =
             {
                 CreateSettingsSectionHeader("Appearance", "Applies as soon as you pick a theme"),
@@ -457,6 +469,8 @@ public sealed partial class ShellWindow
                 BuildOverlayEditorCard(wide: settingsColumns >= 2),
                 CreateSettingsSectionHeader("Startup and closing", "Applies as soon as you choose"),
                 BuildWindowBehaviorCard(wide: settingsColumns >= 2),
+                CreateSettingsSectionHeader("About", "Version and updates"),
+                BuildAboutCard(),
             },
         };
 
@@ -921,6 +935,10 @@ public sealed partial class ShellWindow
         contentStack.Children.Add(headerGrid);
         var captionText = BindText(CreateSecondaryText(string.Empty, 11), caption);
         captionText.Margin = new Thickness(0, 12, 0, 0);
+        // An empty caption takes no room, so the body sits 12px under the header.
+        captionText.Visibility = string.IsNullOrEmpty(captionText.Text) ? Visibility.Collapsed : Visibility.Visible;
+        _settingsBindings.Add(() => captionText.Visibility =
+            string.IsNullOrEmpty(captionText.Text) ? Visibility.Collapsed : Visibility.Visible);
         contentStack.Children.Add(captionText);
         Grid.SetRow(captionText, 1);
 
@@ -1055,8 +1073,166 @@ public sealed partial class ShellWindow
             "window",
             "WINDOW",
             () => _viewModel.LaunchOnStartup ? "Starts with Windows" : "Starts when you open it",
-            () => _viewModel.MinimizeToTray ? "Closing keeps it running in the tray" : "Closing exits SwissOlly",
+            () => _viewModel.MinimizeToTray ? "Closing the window keeps it running in the tray" : "Closing the window exits SwissOlly",
             body);
+    }
+
+    // ── About card ─────────────────────────────────────────────────────────
+
+    // Worked out once: none of it changes while the app runs.
+    private static readonly string s_versionNumber = AppVersionInfo.Number(
+        typeof(ShellWindow).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion,
+        typeof(ShellWindow).Assembly.GetName().Version);
+
+    private static readonly string? s_versionCommit = AppVersionInfo.Commit(
+        typeof(ShellWindow).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion);
+
+    private static readonly string s_architecture =
+        AppVersionInfo.ArchitectureName(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture);
+
+    private static readonly string s_windowsName = AppVersionInfo.WindowsName(Environment.OSVersion.Version);
+
+    private ActionChip? _updateCheckChip;
+    private ActionChip? _updateDownloadChip;
+    private TextBlock? _updateResultText;
+    private string? _updateDownloadUrl;
+    private bool _updateCheckRunning;
+
+    /// <summary>
+    /// Which SwissOlly this is, for bug reports and for knowing whether an update applies.
+    /// Check for updates is the one place the app goes online, and only when clicked; the other
+    /// links, and a newer version's download page, open in the browser.
+    /// </summary>
+    private Border BuildAboutCard()
+    {
+        _updateCheckChip = CreateActionChip("Check for updates", (_, _) => CheckForUpdates());
+        var notesChip = CreateActionChip("Release notes", (_, _) => OpenInBrowser(AppVersionInfo.ReleaseNotesUrl(s_versionNumber)));
+        var bugChip = CreateActionChip("Report a bug", (_, _) => OpenInBrowser(AppVersionInfo.BugReportUrl(s_versionNumber, s_architecture, s_windowsName)));
+        var sourceChip = CreateActionChip("Source and license", (_, _) => OpenInBrowser(AppVersionInfo.RepositoryUrl));
+        AutomationProperties.SetName(_updateCheckChip, "Check for updates: asks GitHub whether a newer SwissOlly exists");
+        AutomationProperties.SetName(notesChip, $"Release notes for SwissOlly {s_versionNumber}, opens in your browser");
+        AutomationProperties.SetName(bugChip, "Report a bug on GitHub, opens in your browser");
+        AutomationProperties.SetName(sourceChip, "Source code and license on GitHub, opens in your browser");
+
+        _updateResultText = CreateSecondaryText(string.Empty, 13);
+        AutomationProperties.SetLiveSetting(_updateResultText, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        _updateDownloadChip = CreateActionChip("Download", (_, _) =>
+        {
+            if (_updateDownloadUrl is not null)
+            {
+                OpenInBrowser(_updateDownloadUrl);
+            }
+        }, filled: true);
+        _updateDownloadChip.HorizontalAlignment = HorizontalAlignment.Left;
+        _updateDownloadChip.Visibility = Visibility.Collapsed;
+
+        var updateRow = new StackPanel
+        {
+            Spacing = 8,
+            Visibility = Visibility.Collapsed,
+        };
+        updateRow.Children.Add(_updateResultText);
+        updateRow.Children.Add(_updateDownloadChip);
+
+        var body = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                CreateChipWrapRow(_updateCheckChip, notesChip, bugChip, sourceChip),
+                updateRow,
+                CreateMutedText("Check for updates asks GitHub whether a newer version exists and sends nothing about this PC; it's the only time SwissOlly goes online. Report a bug fills in your version and Windows build.", 12),
+            },
+        };
+
+        // "VERSION", not "ABOUT": the section heading above already says About.
+        return CreateControlEditorCard(
+            "about",
+            "VERSION",
+            () => $"SwissOlly {s_versionNumber}",
+            () => $"{s_architecture} · {s_windowsName}" + (s_versionCommit is null ? string.Empty : $" · commit {s_versionCommit}"),
+            body);
+    }
+
+    /// <summary>
+    /// One request to GitHub, on a worker thread, then the answer on the card. A newer version
+    /// gets a Download chip that opens its release page; SwissOlly downloads nothing itself.
+    /// </summary>
+    private async void CheckForUpdates()
+    {
+        if (_updateCheckRunning)
+        {
+            return;
+        }
+
+        _updateCheckRunning = true;
+        ShowUpdateResult(new UpdateCheckResult(UpdateCheckOutcome.UpToDate, "Asking GitHub…"), checking: true);
+
+        UpdateCheckResult result;
+        try
+        {
+            result = await Task.Run(async () =>
+            {
+                using var handler = new System.Net.Http.SocketsHttpHandler();
+                return await UpdateCheck.CheckAsync(handler, s_versionNumber).ConfigureAwait(false);
+            });
+        }
+        catch (Exception ex)
+        {
+            result = new UpdateCheckResult(UpdateCheckOutcome.Failed, $"Couldn't check: {ex.Message}");
+        }
+
+        _ = _uiQueue.TryEnqueue(() =>
+        {
+            _updateCheckRunning = false;
+            ShowUpdateResult(result, checking: false);
+        });
+    }
+
+    private void ShowUpdateResult(UpdateCheckResult result, bool checking)
+    {
+        if (_updateResultText is null || _updateDownloadChip is null || _updateCheckChip is null)
+        {
+            return;
+        }
+
+        _updateCheckChip.Text = checking ? "Checking…" : "Check for updates";
+        _updateResultText.Text = result.Message;
+        if (_updateResultText.Parent is UIElement row)
+        {
+            row.Visibility = Visibility.Visible;
+        }
+
+        _updateDownloadUrl = result.Outcome == UpdateCheckOutcome.NewerAvailable ? result.DownloadPageUrl : null;
+        _updateDownloadChip.Visibility = _updateDownloadUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_updateDownloadUrl is not null)
+        {
+            _updateDownloadChip.Text = $"Download {result.LatestVersion}";
+            AutomationProperties.SetName(_updateDownloadChip, $"Download SwissOlly {result.LatestVersion}, opens its release page in your browser");
+        }
+
+        var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(_updateResultText)
+            ?? Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(_updateResultText);
+        peer?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
+    }
+
+    private void OpenInBrowser(string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _viewModel.SetStatus($"Couldn't open the browser: {ex.Message}", StatusSeverity.Issue, TimeSpan.FromSeconds(6));
+            UpdateStatusText();
+        }
     }
 
     // ── Overlay card ───────────────────────────────────────────────────────
@@ -1406,7 +1582,7 @@ public sealed partial class ShellWindow
         horizonGlow.GradientStops.Add(new GradientStop { Color = ParseColor("#AA9FB4E0"), Offset = 0.5 });
         horizonGlow.GradientStops.Add(new GradientStop { Color = ParseColor("#007C93C4"), Offset = 1 });
 
-        var text = new Grid { Margin = new Thickness(10), IsHitTestVisible = false };
+        var text = new Grid { Margin = new Thickness(10), ColumnSpacing = 12, IsHitTestVisible = false };
         text.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         text.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -1431,6 +1607,11 @@ public sealed partial class ShellWindow
             // A minimum, not a height: five lines at 32px need more, and a fixed height cut off
             // the last of them.
             MinHeight = 148,
+            // About a 16:5 slice of a screen: wide enough to show the corner, not half the page.
+            // A minimum too: left-aligned, it otherwise shrank to the text and read as a label.
+            MinWidth = 360,
+            MaxWidth = 560,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Children =
             {
                 // Sky, then ground below a soft horizon: enough of a scene to judge colours on.
