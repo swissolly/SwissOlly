@@ -29,7 +29,7 @@ internal sealed class EtwPresentFpsSource : IFpsSource
     // Each process gets "SwissOllyFpsSession-<pid>". 1.2.0 used the bare prefix for every copy,
     // so a second copy (a Debug build started at sign-in, say) stopped the first one's session
     // when it cleaned up what it took for a stale one.
-    private const string SessionPrefix = "SwissOllyFpsSession";
+    private const string SessionPrefix = FpsSessionCleanup.SessionPrefix;
     private const int EmitIntervalMs = 500;
 
     private readonly object _gate = new();
@@ -85,10 +85,10 @@ internal sealed class EtwPresentFpsSource : IFpsSource
 
     /// <summary>
     /// Stops sessions left by SwissOlly processes that have gone (a crash leaves its session
-    /// running until reboot, and Windows allows 64 in all). Only "SwissOllyFpsSession-&lt;pid&gt;"
-    /// names whose process isn't a running SwissOlly; 1.2.0's unnumbered name is left alone,
-    /// since a running 1.2.0 copy may own it. Best effort: listing sessions needs the same right
-    /// as starting one.
+    /// running until reboot, and Windows allows 64 in all): "SwissOllyFpsSession-&lt;pid&gt;" names
+    /// whose process isn't a running SwissOlly, and 1.2.0's unnumbered name when no other
+    /// SwissOlly is running (<see cref="FpsSessionCleanup.ShouldStop"/>). Best effort: listing
+    /// sessions needs the same right as starting one.
     /// </summary>
     internal static void StopOrphanedSessions()
     {
@@ -105,21 +105,16 @@ internal sealed class EtwPresentFpsSource : IFpsSource
                 return;
             }
 
-            string ownPrefix = SessionPrefix + "-";
             for (int i = 0; i < Math.Min(count, (uint)buffers.Length); i++)
             {
                 var props = Marshal.PtrToStructure<EVENT_TRACE_PROPERTIES>(buffers[i]);
                 string? name = Marshal.PtrToStringUni(buffers[i] + (int)props.LoggerNameOffset);
-                if (name is null
-                    || !name.StartsWith(ownPrefix, StringComparison.Ordinal)
-                    || !int.TryParse(name.AsSpan(ownPrefix.Length), out int ownerPid)
-                    || ownerPid == Environment.ProcessId
-                    || IsRunningSwissOlly(ownerPid))
+                if (!FpsSessionCleanup.ShouldStop(name, Environment.ProcessId, IsRunningSwissOlly, AnotherSwissOllyRunning))
                 {
                     continue;
                 }
 
-                StopStaleSession(name);
+                StopStaleSession(name!);
                 FpsLog.Write($"ETW: stopped orphaned session {name}");
             }
         }
@@ -134,6 +129,21 @@ internal sealed class EtwPresentFpsSource : IFpsSource
                 if (buffer != IntPtr.Zero)
                     Marshal.FreeHGlobal(buffer);
             }
+        }
+    }
+
+    /// <summary>Another SwissOlly process besides this one (an older copy may still own 1.2.0's session).</summary>
+    private static bool AnotherSwissOllyRunning()
+    {
+        var processes = System.Diagnostics.Process.GetProcessesByName("SwissOlly");
+        try
+        {
+            return processes.Any(p => p.Id != Environment.ProcessId);
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
         }
     }
 
