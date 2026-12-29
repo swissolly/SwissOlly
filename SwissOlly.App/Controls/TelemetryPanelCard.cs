@@ -1357,7 +1357,7 @@ public sealed class TelemetryPanelCard : UserControl
             _footerText.Visibility = Visibility.Collapsed;
             _scaleText.Text = string.Empty;
             _scalePill.Visibility = Visibility.Collapsed;
-            _titleText.Text = "Telemetry";
+            _titleText.Text = "Panel";
             _currentValueText.Text = "Waiting";
             _secondaryValueText.Text = "Collecting hardware samples";
             _chart.Series = Array.Empty<ChartSeriesViewModel>();

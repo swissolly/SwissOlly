@@ -578,7 +578,7 @@ public sealed partial class ShellWindow : Window
 
         if (panels.Length == 0)
         {
-            _dashboardGrid.Children.Add(CreatePlaceholderCard("Live board", "Telemetry wakes up after the first local sample arrives."));
+            _dashboardGrid.Children.Add(CreatePlaceholderCard("Live board", "Charts appear after the first sample."));
             return;
         }
 
@@ -793,7 +793,7 @@ public sealed partial class ShellWindow : Window
     {
         try
         {
-            _viewModel.SetStatus("Starting telemetry", StatusSeverity.Pending);
+            _viewModel.SetStatus("Starting", StatusSeverity.Pending);
             UpdateStatusText();
 
             // Open the store first, on a worker. Initialization is idempotent, so the collector's
@@ -1052,7 +1052,7 @@ public sealed partial class ShellWindow : Window
             var collectorRestartRequired = scrapeChanged || storageChanged;
 
             _viewModel.SetStatus(collectorRestartRequired
-                ? "Applying telemetry settings"
+                ? "Applying settings"
                 : retentionLowered
                     ? "Saving settings and pruning older history"
                     : themeChanged
@@ -1440,7 +1440,7 @@ public sealed partial class ShellWindow : Window
             StartupTrace.WriteException("Collection failed", ex);
             if (!_hasReceivedFirstSnapshot)
             {
-                _viewModel.SetStatus($"Telemetry retrying: {ex.Message}", StatusSeverity.Issue);
+                _viewModel.SetStatus($"Reading failed, retrying: {ex.Message}", StatusSeverity.Issue);
                 UpdateStatusText();
             }
         });
@@ -2402,7 +2402,7 @@ public sealed partial class ShellWindow : Window
             else
             {
                 _viewModel.SetStatus(_viewModel.DashboardPanels.Count > 0
-                    ? "Streaming local telemetry"
+                    ? "Live"
                     : "Waiting for first sample", _viewModel.DashboardPanels.Count > 0 ? StatusSeverity.Healthy : StatusSeverity.Pending);
                 UpdateStatusText();
             }
@@ -2615,7 +2615,7 @@ public sealed partial class ShellWindow : Window
                 _viewModel.SetHistoryLoading(false);
                 if (!_hasReceivedFirstSnapshot)
                 {
-                    _viewModel.SetStatus("History unavailable, starting live telemetry", StatusSeverity.Issue);
+                    _viewModel.SetStatus("History unavailable; showing live readings only", StatusSeverity.Issue);
                     UpdateStatusText();
                 }
             });

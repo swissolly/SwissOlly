@@ -337,7 +337,9 @@ internal sealed class LayeredOverlayWindow : IDisposable
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    [DllImport("user32.dll")]
+    // The W version: the class and window are Unicode (CharSet.Auto above), and the default
+    // DllImport charset picked DefWindowProcA, which stored the title "SwissOllyOverlay" as "S".
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW")]
     private static extern IntPtr DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]

@@ -207,7 +207,9 @@ public sealed class ActionChip : UserControl
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (IsEnabled && e.Key is Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Space)
+        // A held key repeats KeyDown; act on the first press only.
+        if (IsEnabled && !e.KeyStatus.WasKeyDown
+            && e.Key is Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Space)
         {
             Click?.Invoke(this, EventArgs.Empty);
             e.Handled = true;
@@ -294,10 +296,13 @@ public sealed class ActionChip : UserControl
         // The selected chip is the only one that gets a border, so the group reads as a segmented
         // control. Focus keeps its ring regardless — that is an accessibility affordance, not
         // decoration.
-        var showBorder = useAccent || _isFocused;
-        _surface.BorderBrush = showBorder
-            ? ResolveBrush("AccentStrongBrush", isLight ? "#04506E" : "#9EEFFF")
-            : s_noBorder;
+        // Keyboard focus gets the text colour, not the accent: a selected chip already has an
+        // accent outline, so an accent focus ring on it changed nothing visible.
+        _surface.BorderBrush = _isFocused
+            ? ResolveBrush("TextPrimaryBrush", isLight ? "#0A1824" : "#F2F8FF")
+            : useAccent
+                ? ResolveBrush("AccentStrongBrush", isLight ? "#04506E" : "#9EEFFF")
+                : s_noBorder;
 
         // Selected chips read at full strength; the rest sit back so the active range is obvious
         // at a glance instead of having to be picked out of four identically-weighted labels.

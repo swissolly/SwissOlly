@@ -230,8 +230,8 @@ public sealed partial class ShellWindow
                 },
             },
         };
-        ToolTipService.SetToolTip(_overviewNavigationButton, "View live system telemetry (Ctrl+1)");
-        ToolTipService.SetToolTip(_settingsNavigationButton, "Configure SwissOlly (Ctrl+2)");
+        ToolTipService.SetToolTip(_overviewNavigationButton, "Live readings and history (Ctrl+1)");
+        ToolTipService.SetToolTip(_settingsNavigationButton, "Settings (Ctrl+2)");
         Grid.SetColumn(navigationSurface, 2);
         heroGrid.Children.Add(navigationSurface);
 
