@@ -289,8 +289,11 @@ public sealed partial class ShellWindow
         {
             var cards = new UniformWrapPanel
             {
-                MinItemWidth = 150,
+                // Eight dark and four light: 8, 4 or 2 per row keeps every row full and the light
+                // cards under the dark ones (seven per row left Ember alone on a second row).
+                MinItemWidth = 128,
                 MaxColumns = 8,
+                ColumnSteps = [8, 4, 2, 1],
                 ColumnSpacing = 10,
                 RowSpacing = 10,
                 Margin = new Thickness(0, 0, 0, isLight ? 0 : 8),
@@ -337,7 +340,9 @@ public sealed partial class ShellWindow
             "appearance",
             "THEME",
             () => ThemeCatalog.Get(_draftThemeMode).Label,
-            () => ThemeCatalog.Get(_draftThemeMode).Description,
+            // No caption: the selected card already shows its description, and the line sat
+            // alone under the icon.
+            () => string.Empty,
             BuildThemePicker());
 
         var scrapeBox = CreateBoundEntry(
@@ -930,6 +935,10 @@ public sealed partial class ShellWindow
         contentStack.Children.Add(headerGrid);
         var captionText = BindText(CreateSecondaryText(string.Empty, 11), caption);
         captionText.Margin = new Thickness(0, 12, 0, 0);
+        // An empty caption takes no room, so the body sits 12px under the header.
+        captionText.Visibility = string.IsNullOrEmpty(captionText.Text) ? Visibility.Collapsed : Visibility.Visible;
+        _settingsBindings.Add(() => captionText.Visibility =
+            string.IsNullOrEmpty(captionText.Text) ? Visibility.Collapsed : Visibility.Visible);
         contentStack.Children.Add(captionText);
         Grid.SetRow(captionText, 1);
 
@@ -1573,7 +1582,7 @@ public sealed partial class ShellWindow
         horizonGlow.GradientStops.Add(new GradientStop { Color = ParseColor("#AA9FB4E0"), Offset = 0.5 });
         horizonGlow.GradientStops.Add(new GradientStop { Color = ParseColor("#007C93C4"), Offset = 1 });
 
-        var text = new Grid { Margin = new Thickness(10), IsHitTestVisible = false };
+        var text = new Grid { Margin = new Thickness(10), ColumnSpacing = 12, IsHitTestVisible = false };
         text.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         text.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -1599,6 +1608,8 @@ public sealed partial class ShellWindow
             // the last of them.
             MinHeight = 148,
             // About a 16:5 slice of a screen: wide enough to show the corner, not half the page.
+            // A minimum too: left-aligned, it otherwise shrank to the text and read as a label.
+            MinWidth = 360,
             MaxWidth = 560,
             HorizontalAlignment = HorizontalAlignment.Left,
             Children =

@@ -22,6 +22,12 @@ internal sealed class UniformWrapPanel : Panel
 
     public double RowSpacing { get; set; } = 12;
 
+    /// <summary>
+    /// When set, only these column counts are used (the largest that fits). Eight theme cards at
+    /// seven columns left one alone on a second row; with 8, 4, 2 and 1 the rows come out even.
+    /// </summary>
+    public int[]? ColumnSteps { get; set; }
+
     private int ColumnsFor(double width)
     {
         var count = Math.Max(1, Children.Count);
@@ -32,8 +38,22 @@ internal sealed class UniformWrapPanel : Panel
 
         // Half a pixel of slack, so measure and arrange agree when the width they see differs by
         // floating-point noise.
-        var fit = (int)Math.Floor((width + ColumnSpacing + 0.5) / (MinItemWidth + ColumnSpacing));
-        return Math.Clamp(fit, 1, MaxColumns);
+        var fit = Math.Clamp((int)Math.Floor((width + ColumnSpacing + 0.5) / (MinItemWidth + ColumnSpacing)), 1, MaxColumns);
+        if (ColumnSteps is { Length: > 0 } steps)
+        {
+            var stepped = 1;
+            foreach (var step in steps)
+            {
+                if (step <= fit && step > stepped)
+                {
+                    stepped = step;
+                }
+            }
+
+            return stepped;
+        }
+
+        return fit;
     }
 
     private double ItemWidthFor(double width, int columns) =>

@@ -1063,7 +1063,7 @@ public sealed class TelemetryChart : UserControl
             var y = TopPadding + ((plotHeight / divisions) * index);
             var row = Pooled(_gridRows, index, _gridCanvas, () => new Line { StrokeThickness = 1, IsHitTestVisible = false });
             row.Stroke = gridBrush;
-            row.Opacity = index == divisions ? 0.24 : 0.12;
+            row.Opacity = index == divisions ? 0.32 : 0.16;
             row.X1 = LeftPadding;
             row.X2 = LeftPadding + plotWidth;
             row.Y1 = y;
