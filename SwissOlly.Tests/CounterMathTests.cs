@@ -63,7 +63,6 @@ public sealed class CounterMathTests
     [Fact]
     public void Gpu_Temperature_Ignores_Readings_No_Gpu_Survives()
     {
-        // A 112 C reading on a GPU idling at 59 C set the panel's peak and ceiling.
         Assert.Equal(59, CounterMath.GpuTemperatureCelsius([("GPU Core", 59d), ("GPU Core", 112d), ("GPU Hot Spot", 68d)]));
         Assert.Equal(68, CounterMath.GpuTemperatureCelsius([("GPU Core", 255d), ("GPU Hot Spot", 68d)]));
         Assert.Equal(110, CounterMath.GpuTemperatureCelsius([("GPU Hot Spot", 110d)]));

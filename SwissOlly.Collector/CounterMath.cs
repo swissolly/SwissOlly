@@ -63,10 +63,10 @@ public static class CounterMath
     /// read 10.4 °C above Task Manager (and nvidia-smi) on an RTX 4070 Super. A GPU without a
     /// core sensor falls back to its hottest one.
     /// <para>
-    /// Readings above <see cref="MaxPlausibleGpuCelsius"/> are sensor errors and ignored: one
-    /// 112 °C reading on a GPU idling at 59 °C set the panel's peak and chart ceiling for the
-    /// whole range. A GPU that has shown a core sensor before (<paramref name="coreSeenBefore"/>)
-    /// gets no reading when the core sensor is missing, rather than its hot spot.
+    /// Readings above <see cref="MaxPlausibleGpuCelsius"/> are sensor errors and ignored, so one
+    /// bad read can't set a panel's peak and chart ceiling for the whole range. A GPU that has
+    /// shown a core sensor before (<paramref name="coreSeenBefore"/>) gets no reading when the
+    /// core sensor is missing, rather than its hotter hot spot.
     /// </para>
     /// </summary>
     /// <returns>The temperature in °C, or null when the GPU reported none.</returns>
