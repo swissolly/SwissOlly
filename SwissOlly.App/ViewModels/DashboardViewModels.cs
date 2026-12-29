@@ -35,7 +35,7 @@ public sealed class MainViewModel : ObservableObject
 
     public MainViewModel(SwissOllyConfig config)
     {
-        IntervalOptions =
+        IntervalOptions = (SelectionOption[])
         [
             new SelectionOption(1, "1 second"),
             new SelectionOption(2, "2 seconds"),
@@ -44,7 +44,7 @@ public sealed class MainViewModel : ObservableObject
             new SelectionOption(30, "30 seconds"),
         ];
 
-        WindowOptions =
+        WindowOptions = (SelectionOption[])
         [
             new SelectionOption(5, "5 minutes"),
             new SelectionOption(30, "30 minutes"),
@@ -55,7 +55,7 @@ public sealed class MainViewModel : ObservableObject
             new SelectionOption(43200, "30 days"),
         ];
 
-        RetentionOptions =
+        RetentionOptions = (SelectionOption[])
         [
             new SelectionOption(1, "1 day"),
             new SelectionOption(7, "7 days"),
@@ -64,7 +64,7 @@ public sealed class MainViewModel : ObservableObject
             new SelectionOption(0, "Forever"),
         ];
 
-        SummaryCards =
+        SummaryCards = (SummaryCardViewModel[])
         [
             new SummaryCardViewModel("CPU", "CPU", BrushFactory.CreateBrush("#5DE6FF")),
             new SummaryCardViewModel("GPU", "GPU", BrushFactory.CreateBrush("#7FB4FF")),

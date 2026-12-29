@@ -17,7 +17,7 @@ namespace SwissOlly.App.Controls;
 internal static class ThemeCatalog
 {
     /// <summary>All themes in the order the picker shows them: dark first, then light.</summary>
-    public static IReadOnlyList<ThemeInfo> All { get; } =
+    public static IReadOnlyList<ThemeInfo> All { get; } = (ThemeInfo[])
     [
         // Palette field order: AppBackdrop, ShellBackground, ShellStroke, Surface, SurfaceElevated,
         // SurfaceStrong, SurfaceInset, SurfaceStroke, SurfaceHighlight, PanelOverlay, SurfaceGrid,
