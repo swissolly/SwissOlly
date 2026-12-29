@@ -1082,27 +1082,57 @@ public sealed partial class ShellWindow
 
     private static readonly string s_windowsName = AppVersionInfo.WindowsName(Environment.OSVersion.Version);
 
+    private ActionChip? _updateCheckChip;
+    private ActionChip? _updateDownloadChip;
+    private TextBlock? _updateResultText;
+    private string? _updateDownloadUrl;
+    private bool _updateCheckRunning;
+
     /// <summary>
     /// Which SwissOlly this is, for bug reports and for knowing whether an update applies.
-    /// The links open in the browser, so the app itself still makes no network connections.
+    /// Check for updates is the one place the app goes online, and only when clicked; the other
+    /// links, and a newer version's download page, open in the browser.
     /// </summary>
     private Border BuildAboutCard()
     {
+        _updateCheckChip = CreateActionChip("Check for updates", (_, _) => CheckForUpdates());
         var copyChip = CreateActionChip("Copy version info", (_, _) => CopyVersionInfo());
         var notesChip = CreateActionChip("Release notes", (_, _) => OpenInBrowser(AppVersionInfo.ReleaseNotesUrl(s_versionNumber)));
         var bugChip = CreateActionChip("Report a bug", (_, _) => OpenInBrowser(AppVersionInfo.BugReportUrl(s_versionNumber, s_architecture, s_windowsName)));
         var sourceChip = CreateActionChip("Source and license", (_, _) => OpenInBrowser(AppVersionInfo.RepositoryUrl));
+        AutomationProperties.SetName(_updateCheckChip, "Check for updates: asks GitHub whether a newer SwissOlly exists");
         AutomationProperties.SetName(notesChip, $"Release notes for SwissOlly {s_versionNumber}, opens in your browser");
         AutomationProperties.SetName(bugChip, "Report a bug on GitHub, opens in your browser");
         AutomationProperties.SetName(sourceChip, "Source code and license on GitHub, opens in your browser");
+
+        _updateResultText = CreateSecondaryText(string.Empty, 13);
+        AutomationProperties.SetLiveSetting(_updateResultText, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        _updateDownloadChip = CreateActionChip("Download", (_, _) =>
+        {
+            if (_updateDownloadUrl is not null)
+            {
+                OpenInBrowser(_updateDownloadUrl);
+            }
+        }, filled: true);
+        _updateDownloadChip.HorizontalAlignment = HorizontalAlignment.Left;
+        _updateDownloadChip.Visibility = Visibility.Collapsed;
+
+        var updateRow = new StackPanel
+        {
+            Spacing = 8,
+            Visibility = Visibility.Collapsed,
+        };
+        updateRow.Children.Add(_updateResultText);
+        updateRow.Children.Add(_updateDownloadChip);
 
         var body = new StackPanel
         {
             Spacing = 8,
             Children =
             {
-                CreateChipWrapRow(copyChip, notesChip, bugChip, sourceChip),
-                CreateMutedText("Report a bug fills in the version and Windows build for you. SwissOlly itself makes no network connections.", 12),
+                CreateChipWrapRow(_updateCheckChip, copyChip, notesChip, bugChip, sourceChip),
+                updateRow,
+                CreateMutedText("Check for updates asks GitHub whether a newer version exists, and sends nothing about this PC. It's the only time SwissOlly goes online. Report a bug fills in the version and Windows build for you.", 12),
             },
         };
 
@@ -1132,6 +1162,68 @@ public sealed partial class ShellWindow
         }
 
         UpdateStatusText();
+    }
+
+    /// <summary>
+    /// One request to GitHub, on a worker thread, then the answer on the card. A newer version
+    /// gets a Download chip that opens its release page; SwissOlly downloads nothing itself.
+    /// </summary>
+    private async void CheckForUpdates()
+    {
+        if (_updateCheckRunning)
+        {
+            return;
+        }
+
+        _updateCheckRunning = true;
+        ShowUpdateResult(new UpdateCheckResult(UpdateCheckOutcome.UpToDate, "Asking GitHub…"), checking: true);
+
+        UpdateCheckResult result;
+        try
+        {
+            result = await Task.Run(async () =>
+            {
+                using var handler = new System.Net.Http.SocketsHttpHandler();
+                return await UpdateCheck.CheckAsync(handler, s_versionNumber).ConfigureAwait(false);
+            });
+        }
+        catch (Exception ex)
+        {
+            result = new UpdateCheckResult(UpdateCheckOutcome.Failed, $"Couldn't check: {ex.Message}");
+        }
+
+        _ = _uiQueue.TryEnqueue(() =>
+        {
+            _updateCheckRunning = false;
+            ShowUpdateResult(result, checking: false);
+        });
+    }
+
+    private void ShowUpdateResult(UpdateCheckResult result, bool checking)
+    {
+        if (_updateResultText is null || _updateDownloadChip is null || _updateCheckChip is null)
+        {
+            return;
+        }
+
+        _updateCheckChip.Text = checking ? "Checking…" : "Check for updates";
+        _updateResultText.Text = result.Message;
+        if (_updateResultText.Parent is UIElement row)
+        {
+            row.Visibility = Visibility.Visible;
+        }
+
+        _updateDownloadUrl = result.Outcome == UpdateCheckOutcome.NewerAvailable ? result.DownloadPageUrl : null;
+        _updateDownloadChip.Visibility = _updateDownloadUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_updateDownloadUrl is not null)
+        {
+            _updateDownloadChip.Text = $"Download {result.LatestVersion}";
+            AutomationProperties.SetName(_updateDownloadChip, $"Download SwissOlly {result.LatestVersion}, opens its release page in your browser");
+        }
+
+        var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(_updateResultText)
+            ?? Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(_updateResultText);
+        peer?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
     }
 
     private void OpenInBrowser(string url)

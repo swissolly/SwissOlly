@@ -6,7 +6,7 @@ Local Windows system monitor. Live and historical telemetry, stored on-disk in S
 
 ## Overview
 
-SwissOlly samples hardware counters on a configurable interval, persists them to a local SQLite database, and renders time-series charts and per-process breakdowns. No network calls, no cloud sync, no account.
+SwissOlly samples hardware counters on a configurable interval, persists them to a local SQLite database, and renders time-series charts and per-process breakdowns. No cloud sync, no account, no telemetry; it goes online only when you click Check for updates.
 
 ## What it shows
 
@@ -150,7 +150,7 @@ Background collector samples hardware counters every 2 seconds (configurable). S
 
 ## Privacy
 
-No network calls, no telemetry, no update pings. SwissOlly writes only to its settings folder (`%LocalAppData%\SwissOlly`) and the storage folder. The history database holds metric values and the names of the panels they belong to (such as drive and network adapter names), nothing else; process lists are shown live and never saved. A custom storage folder keeps the permissions of the folder it is created in, so on a shared PC pick one under your own user profile. The settings folder also holds two local logs: `startup-trace.log` (the last launch) and `crash.log` (errors that closed the app). Uninstalling keeps settings and history; delete `%LocalAppData%\SwissOlly` to remove them.
+No telemetry and no account. SwissOlly goes online only when you click **Check for updates** in Settings: one request to GitHub's releases API, carrying the app's name and version and nothing about your PC. It never checks on its own and downloads nothing; a newer version's download page opens in your browser. SwissOlly writes only to its settings folder (`%LocalAppData%\SwissOlly`) and the storage folder. The history database holds metric values and the names of the panels they belong to (such as drive and network adapter names), nothing else; process lists are shown live and never saved. A custom storage folder keeps the permissions of the folder it is created in, so on a shared PC pick one under your own user profile. The settings folder also holds three local logs: `startup-trace.log` (the last launch), `crash.log` (errors that closed the app) and `fps.log` (the overlay's FPS tracking, written only when it fails or recovers). Uninstalling keeps settings and history; delete `%LocalAppData%\SwissOlly` to remove them.
 
 ## Roadmap
 
