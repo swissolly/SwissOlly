@@ -1406,6 +1406,11 @@ public sealed class TelemetryPanelCard : UserControl
 
         if (!_isEffectivelyVisible)
         {
+            // The chart is left for later, so keep the refresh owed. Without this, a card below
+            // the fold that used its deferred refresh here (the window back from the tray) had
+            // nothing pending when scrolled into view, and showed the axis from when the window
+            // was hidden until the next sample.
+            _deferredRefreshPending = true;
             ApplyPalette(panel);
             return;
         }

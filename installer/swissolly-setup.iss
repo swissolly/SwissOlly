@@ -133,7 +133,8 @@ var
 begin
   if CheckForMutexes('{#MyAppName}Mutex') then
   begin
-    Exec('taskkill', '/F /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    // By full path: Setup runs elevated, and a bare name is looked up in folders a user can write to.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Sleep(500);
   end;
 end;
@@ -146,7 +147,7 @@ begin
   CloseRunningApp();
   // A pre-rebrand copy holds its database open, which would stop the app's first-launch
   // migration from moving %LocalAppData%\Vaktr. No-op when it is not running.
-  Exec('taskkill', '/F /IM Vaktr.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Vaktr.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function InitializeUninstall(): Boolean;
@@ -188,8 +189,17 @@ begin
   end;
 end;
 
+// USERDOMAIN comes from the user's own registry, so a program running as them could set it to
+// something like x" "otheruser and add a second account. Account and group names can't contain
+// a double quote, so refuse any that does.
 function RunNetLocalGroup(const GroupName, Account, Action: String): Integer;
 begin
+  if (Pos('"', GroupName) > 0) or (Pos('"', Account) > 0) then
+  begin
+    Log('Refused an account or group name containing a double quote: ' + Account);
+    Result := -1;
+    exit;
+  end;
   if not Exec(ExpandConstant('{sys}\net.exe'), 'localgroup "' + GroupName + '" "' + Account + '" ' + Action,
       '', SW_HIDE, ewWaitUntilTerminated, Result) then
     Result := -1;

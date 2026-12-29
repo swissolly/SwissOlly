@@ -8,6 +8,10 @@ internal sealed class TemperatureSensorReader : IDisposable
 {
     private Computer? _hardwareMonitor;
     private readonly UpdateVisitor _updateVisitor = new();
+
+    // GPUs that have reported a core temperature; when one drops it for a read, that read is
+    // skipped instead of falling back to the hotter hot-spot sensor.
+    private readonly HashSet<string> _gpusWithCoreSensor = new(StringComparer.Ordinal);
     private static bool _wmiFailed;
     private bool _initialized;
     private bool _initFailed;
@@ -72,7 +76,13 @@ internal sealed class TemperatureSensorReader : IDisposable
         double? gpuTemperature = null;
         foreach (var gpu in gpuSensors.GroupBy(s => s.Gpu, StringComparer.Ordinal))
         {
-            var celsius = CounterMath.GpuTemperatureCelsius(gpu.Select(s => (s.Sensor, s.Celsius)));
+            var coreSeenBefore = _gpusWithCoreSensor.Contains(gpu.Key);
+            if (gpu.Any(s => CounterMath.IsGpuCoreSensor(s.Sensor) && s.Celsius <= CounterMath.MaxPlausibleGpuCelsius))
+            {
+                _gpusWithCoreSensor.Add(gpu.Key);
+            }
+
+            var celsius = CounterMath.GpuTemperatureCelsius(gpu.Select(s => (s.Sensor, s.Celsius)), coreSeenBefore);
             if (celsius.HasValue)
             {
                 gpuTemperature = Math.Max(gpuTemperature ?? celsius.Value, celsius.Value);
