@@ -30,13 +30,21 @@ public static class UpdateCheck
 
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>The largest answer read from GitHub: 1 MB.</summary>
+    public const int MaxResponseBytes = 1024 * 1024;
+
     public static async Task<UpdateCheckResult> CheckAsync(
         HttpMessageHandler handler,
         string currentVersion,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
     {
-        using var client = new HttpClient(handler, disposeHandler: false) { Timeout = timeout ?? DefaultTimeout };
+        // A release answer is a few kilobytes; refuse anything far larger rather than read it all.
+        using var client = new HttpClient(handler, disposeHandler: false)
+        {
+            Timeout = timeout ?? DefaultTimeout,
+            MaxResponseContentBufferSize = MaxResponseBytes,
+        };
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("SwissOlly", UserAgentVersion(currentVersion)));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));

@@ -36,9 +36,9 @@ SQLite (e_sqlite3.dll, built by SQLitePCLRaw)
   License:   Public domain
   Source:    https://sqlite.org/copyright.html
 
-Microsoft.Data.Sqlite 8.0.0, System.CodeDom, System.Drawing.Common, System.IO.Ports,
+Microsoft.Data.Sqlite 10.0.16, System.CodeDom, System.Drawing.Common, System.IO.Ports,
 System.Management, System.Memory, System.Numerics.Tensors, System.Threading.AccessControl,
-Microsoft.Win32.SystemEvents, Mono.Posix.NETStandard, and the .NET 8 runtime
+Microsoft.Win32.SystemEvents, Mono.Posix.NETStandard, and the .NET 10 runtime
   License:   MIT
   Copyright: .NET Foundation and Contributors; Microsoft Corporation
   Source:    https://github.com/dotnet/runtime, https://github.com/dotnet/efcore
