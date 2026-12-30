@@ -35,7 +35,7 @@ public sealed class MainViewModel : ObservableObject
 
     public MainViewModel(SwissOllyConfig config)
     {
-        IntervalOptions =
+        IntervalOptions = (SelectionOption[])
         [
             new SelectionOption(1, "1 second"),
             new SelectionOption(2, "2 seconds"),
@@ -44,7 +44,7 @@ public sealed class MainViewModel : ObservableObject
             new SelectionOption(30, "30 seconds"),
         ];
 
-        WindowOptions =
+        WindowOptions = (SelectionOption[])
         [
             new SelectionOption(5, "5 minutes"),
             new SelectionOption(30, "30 minutes"),
@@ -55,7 +55,7 @@ public sealed class MainViewModel : ObservableObject
             new SelectionOption(43200, "30 days"),
         ];
 
-        RetentionOptions =
+        RetentionOptions = (SelectionOption[])
         [
             new SelectionOption(1, "1 day"),
             new SelectionOption(7, "7 days"),
@@ -64,7 +64,7 @@ public sealed class MainViewModel : ObservableObject
             new SelectionOption(0, "Forever"),
         ];
 
-        SummaryCards =
+        SummaryCards = (SummaryCardViewModel[])
         [
             new SummaryCardViewModel("CPU", "CPU", BrushFactory.CreateBrush("#5DE6FF")),
             new SummaryCardViewModel("GPU", "GPU", BrushFactory.CreateBrush("#7FB4FF")),
@@ -2126,7 +2126,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                     CurrentValue = $"{clockMhz / 1000d:0.00} GHz";
                     SecondaryValue = "Processor frequency";
                     ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, Math.Max(1000d, clockMhz));
-                    ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                    ScaleLabel = $"Peak {FormatValue(VisiblePeak(), Unit)}";
                     break;
                 }
 
@@ -2136,7 +2136,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                     CurrentValue = $"{cpuTemp:0.#} °C";
                     SecondaryValue = "Processor temperature";
                     ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 100d);
-                    ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                    ScaleLabel = $"Peak {FormatValue(VisiblePeak(), Unit)}";
                     break;
                 }
 
@@ -2171,10 +2171,10 @@ public sealed class MetricPanelViewModel : ObservableObject
                 break;
             case MetricCategory.Gpu when string.Equals(PanelKey, "gpu-memory", StringComparison.OrdinalIgnoreCase):
                 var dedicated = LatestSeriesValue("Dedicated");
-                var peakVram = ResolveDynamicCeiling(VisibleSeries, Math.Max(1d, dedicated));
+                var peakVram = VisiblePeak();
                 CurrentValue = $"{FormatCapacity(dedicated)}";
                 SecondaryValue = $"Dedicated VRAM · peak {FormatCapacity(peakVram)}";
-                ChartCeilingValue = peakVram;
+                ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, Math.Max(1d, dedicated));
                 ScaleLabel = $"Peak {FormatCapacity(peakVram)}";
                 break;
             case MetricCategory.Gpu when string.Equals(PanelKey, "gpu-temperature", StringComparison.OrdinalIgnoreCase):
@@ -2182,7 +2182,7 @@ public sealed class MetricPanelViewModel : ObservableObject
                 CurrentValue = $"{gpuTemp:0.#} °C";
                 SecondaryValue = "Graphics temperature";
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 100d);
-                ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                ScaleLabel = $"Peak {FormatValue(VisiblePeak(), Unit)}";
                 break;
             case MetricCategory.Gpu:
                 UtilizationPercent = LatestSeriesValue("Usage");
@@ -2208,14 +2208,14 @@ public sealed class MetricPanelViewModel : ObservableObject
                     driveDetail.TotalGigabytes > 0 ? $"{driveDetail.UsedPercent:0.#}% full" : null);
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 10d);
                 ScaleLabel = driveDetail.TotalGigabytes > 0
-                    ? $"Peak {FormatValue(ChartCeilingValue, Unit)} · {FormatCapacity(driveDetail.TotalGigabytes)} total"
-                    : $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                    ? $"Peak {FormatValue(VisiblePeak(), Unit)} · {FormatCapacity(driveDetail.TotalGigabytes)} total"
+                    : $"Peak {FormatValue(VisiblePeak(), Unit)}";
                 break;
             case MetricCategory.Network:
                 CurrentValue = $"{LatestSeriesValue("Down"):0.0} Mbps down";
                 SecondaryValue = $"{LatestSeriesValue("Up"):0.0} Mbps up";
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 10d);
-                ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                ScaleLabel = $"Peak {FormatValue(VisiblePeak(), Unit)}";
                 break;
             case MetricCategory.System:
                 CurrentValue = $"{FormatCompactCount(LatestSeriesValue("Processes"))} processes";
@@ -2223,13 +2223,13 @@ public sealed class MetricPanelViewModel : ObservableObject
                     $"{FormatCompactCount(LatestSeriesValue("Threads"))} threads",
                     $"{FormatCompactCount(LatestSeriesValue("Handles"))} handles");
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 100d);
-                ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                ScaleLabel = $"Peak {FormatValue(VisiblePeak(), Unit)}";
                 break;
             default:
                 CurrentValue = FormatValue(VisibleSeries[0].Points.Last().Value, Unit);
                 SecondaryValue = "Live metric";
                 ChartCeilingValue = ResolveDynamicCeiling(VisibleSeries, 1d);
-                ScaleLabel = $"Peak {FormatValue(ChartCeilingValue, Unit)}";
+                ScaleLabel = $"Peak {FormatValue(VisiblePeak(), Unit)}";
                 break;
         }
     }
@@ -2635,7 +2635,31 @@ public sealed class MetricPanelViewModel : ObservableObject
             }
         }
 
-        return Math.Max(minimum, peak * 1.12d);
+        // Headroom above the highest reading, but not above the floor: a GPU at 40 C topped its
+        // chart at 112 C (the 100 C floor plus 12%).
+        return peak > minimum ? peak * 1.12d : minimum;
+    }
+
+    /// <summary>
+    /// The highest value in the visible range, for the "Peak" caption. Not the chart's ceiling,
+    /// which has headroom and a floor: the caption read "Peak 112 °C" for a GPU that never
+    /// passed 66 °C. The visible points are bucketed by min and max, so spikes are kept.
+    /// </summary>
+    private double VisiblePeak()
+    {
+        var peak = 0d;
+        foreach (var series in VisibleSeries)
+        {
+            foreach (var point in series.Points)
+            {
+                if (point.Value > peak)
+                {
+                    peak = point.Value;
+                }
+            }
+        }
+
+        return peak;
     }
 
     private string BuildFooterText(DateTimeOffset start, DateTimeOffset end)

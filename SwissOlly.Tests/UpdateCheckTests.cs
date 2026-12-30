@@ -127,6 +127,17 @@ public class UpdateCheckTests
     }
 
     [Fact]
+    public async Task An_Answer_Far_Larger_Than_A_Release_Is_Refused()
+    {
+        var padding = new string(' ', UpdateCheck.MaxResponseBytes);
+        var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, Release("v9.9.9") + padding));
+
+        var result = await UpdateCheck.CheckAsync(handler, "1.2.1");
+
+        Assert.Equal(UpdateCheckOutcome.Failed, result.Outcome);
+    }
+
+    [Fact]
     public async Task A_Slow_Answer_Times_Out()
     {
         var handler = new FakeHandler(async (_, token) =>

@@ -62,15 +62,26 @@ public static class CounterMath
     /// reports the hot spot and the memory junction, which run hotter; taking the hottest sensor
     /// read 10.4 °C above Task Manager (and nvidia-smi) on an RTX 4070 Super. A GPU without a
     /// core sensor falls back to its hottest one.
+    /// <para>
+    /// Readings above <see cref="MaxPlausibleGpuCelsius"/> are sensor errors and ignored, so one
+    /// bad read can't set a panel's peak and chart ceiling for the whole range. A GPU that has
+    /// shown a core sensor before (<paramref name="coreSeenBefore"/>) gets no reading when the
+    /// core sensor is missing, rather than its hotter hot spot.
+    /// </para>
     /// </summary>
     /// <returns>The temperature in °C, or null when the GPU reported none.</returns>
-    public static double? GpuTemperatureCelsius(IEnumerable<(string Sensor, double Celsius)> sensors)
+    public static double? GpuTemperatureCelsius(IEnumerable<(string Sensor, double Celsius)> sensors, bool coreSeenBefore = false)
     {
         double? core = null;
         double? hottest = null;
         foreach (var (sensor, celsius) in sensors)
         {
-            if (sensor.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
+            if (celsius <= 0d || celsius > MaxPlausibleGpuCelsius)
+            {
+                continue;
+            }
+
+            if (IsGpuCoreSensor(sensor))
             {
                 core = Math.Max(core ?? celsius, celsius);
             }
@@ -78,8 +89,18 @@ public static class CounterMath
             hottest = Math.Max(hottest ?? celsius, celsius);
         }
 
-        return core ?? hottest;
+        return core ?? (coreSeenBefore ? null : hottest);
     }
+
+    /// <summary>
+    /// The hottest a GPU sensor can plausibly read. Graphics cards shut down at about 105 °C on
+    /// the core and 110 °C on the hot spot, so anything above is a bad reading.
+    /// </summary>
+    public const double MaxPlausibleGpuCelsius = 110d;
+
+    /// <summary>Whether a LibreHardwareMonitor sensor name is the GPU's core temperature.</summary>
+    public static bool IsGpuCoreSensor(string sensor) =>
+        sensor.Equals("GPU Core", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Current clock as Task Manager's "Speed": the nominal frequency scaled by
